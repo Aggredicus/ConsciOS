@@ -13,7 +13,7 @@ const compare=(a,b)=>a<b?-1:a>b?1:0;
 const resources=['memoryMiB','tokens','milliseconds'];
 const sumLimit=1000000000;
 const maxProfiles=128,maxEvidence=4096,maxSearchNodes=100000;
-const requiredEvidence=['profileId','role','modelRevision','skill','suite','sourceCommit','artifactSha256','trials','passed','kind','id'];
+const requiredEvidence=['profileId','role','providerId','modelId','modelRevision','configurationRevision','skill','suite','sourceCommit','artifactSha256','trials','passed','kind','id'];
 function requireValid(value,message){if(!value)throw new TypeError(message)}
 function skills(value){return Array.isArray(value)&&value.length<=32&&value.every(text)&&new Set(value).size===value.length}
 function budgetValid(value){return object(value)&&resources.every(k=>integer(value[k],1,sumLimit))}
@@ -46,7 +46,7 @@ export function validateExpertRegistry(registry,agents){
       ['reviewed','fixture'].includes(e.kind)&&text(e.configurationRevision),
       'Invalid or duplicate benchmark evidence');
     const p=profiles.get(e.profileId);
-    requireValid(e.role===p.role&&e.modelRevision===p.modelRevision&&e.configurationRevision===p.configurationRevision&&
+    requireValid(e.role===p.role&&e.providerId===p.providerId&&e.modelId===p.modelId&&e.modelRevision===p.modelRevision&&e.configurationRevision===p.configurationRevision&&
       p.skills.includes(e.skill),'Benchmark identity does not match expert configuration');
     // One aggregate per profile/skill/suite/evidence class; never pool
     // repeated summaries or allow duplicate runs to inflate confidence.
