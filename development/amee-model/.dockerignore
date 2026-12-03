@@ -1,0 +1,5 @@
+*
+!Dockerfile
+!worker.py
+!model.gguf
+!model-config.json
