@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {collectStructure} from './development-landscape-structure.mjs';
 
 const KIND='conscios-development-landscape';
 const argv=process.argv.slice(2);
@@ -71,7 +72,7 @@ async function listOwnedRepos(gh,owner){
 
 async function commitPage(gh,fullName,page,tip){
   const url=`https://api.github.com/repos/${fullName}/commits?sha=${encodeURIComponent(tip)}&per_page=100&page=${page}`;
-  return gh.get(url,{allowEmpty:true});
+  return gh.get(url);
 }
 
 async function branchRows(gh,fullName,maxBranches){
@@ -179,6 +180,11 @@ async function build(){
   const allBranches=argv.includes('--all-branches');
   const historyScope=allBranches?'captured-branch-tips':'pinned-default-branch';
   const states=await collectHistories(gh,repos,cap,chunk,maxBranches,allBranches);
+  const structural=argv.includes('--structure');
+  const entryBudget=structural?num('--entry-cap',30000):0;
+  const scanBudget=structural&&argv.includes('--scan-js')?num('--scan-cap',100):0;
+  let entriesLeft=entryBudget,scansLeft=scanBudget;
+  if(argv.includes('--scan-js')&&!structural)throw Error('--scan-js requires --structure');
   const landscapeId=`github:${owner}`;
   const landscapeNodeId=`landscape:${slug(landscapeId)}`;
   const nodes=[{id:landscapeNodeId,type:'DevelopmentLandscape',label:`${owner} GitHub development landscape`,provenance:['github-owner']}];
@@ -186,7 +192,7 @@ async function build(){
   const repoRows=[];
   const known=new Set([landscapeNodeId]);
 
-  for(const s of states){
+  for(const [index,s] of states.entries()){
     const full=s.repo.full_name;
     const repoId=full===selfRepo?'repository:self':`repository:${slug(full)}`;
     known.add(repoId);
@@ -244,6 +250,20 @@ async function build(){
     }catch(error){
       row.branchError=String(error.message||error);
     }
+    if(structural){
+      const tip=s.branches.find(b=>b.name===s.repo.default_branch)?.commit?.sha;
+      const remaining=states.length-index;
+      const entryCap=Math.floor(entriesLeft/remaining),scanCap=Math.floor(scansLeft/remaining);
+      if(!tip)row.structure={treeComplete:false,scanComplete:false,error:'unresolved default tip'};
+      else try{
+        const result=await collectStructure(gh,full,repoId,tip,{entryCap,scanCap});
+        row.structure=result.meta;
+        entriesLeft-=result.meta.includedEntries;
+        scansLeft-=result.meta.scanAttempted;
+        for(const n of result.nodes){if(known.has(n.id))throw Error('duplicate structural node');known.add(n.id);nodes.push(n);}
+        edges.push(...result.edges);
+      }catch(error){row.structure={treeComplete:false,scanComplete:false,error:'structure collection failed'};}
+    }
   }
 
   const uniqueEdges=[...new Map(edges.map(e=>[edgeKey(e),e])).values()];
@@ -271,6 +291,12 @@ async function build(){
       truncated:!complete,
       historyScope,
       captureAtomic:false,
+      structureScope:structural?'pinned-default-tip':'not-collected',
+      structuralEntryCap:entryBudget,
+      structuralScanCap:scanBudget,
+      structuralEntries:entryBudget-entriesLeft,
+      structuralScans:scanBudget-scansLeft,
+      structuralComplete:structural&&repoRows.every(r=>r.structure?.treeComplete===true),
       allocationPolicy:`round-robin-${chunk}`,
       apiRequests:gh.requests
     },
