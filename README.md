@@ -40,7 +40,7 @@ The landscape represents:
 
 A projected future is not an accepted phenotype, and a capability decision is not execution authority. The bounded stdio MCP exposes summary, search, neighborhood, and authorization queries without adding repository-write tools.
 
-See [`development/DEVELOPMENT_LANDSCAPE_V01.md`](development/DEVELOPMENT_LANDSCAPE_V01.md) and [`interfaces/development-landscape/README.md`](interfaces/development-landscape/README.md).
+See the [v0.2 security and collection contract](interfaces/development-landscape/V02.md), [interface reference](interfaces/development-landscape/README.md), and [historical v0.1 design](development/DEVELOPMENT_LANDSCAPE_V01.md).
 
 ### Development Landscape quick start
 
@@ -50,7 +50,7 @@ Build a self-only landscape from a fresh checkout:
 node scripts/development-landscape.mjs build
 ```
 
-Build the developer's GitHub landscape directly (public repositories anonymously; private repositories when `GITHUB_TOKEN` is available):
+Build the developer's public GitHub landscape directly. Authentication alone does not opt into private collection:
 
 ```bash
 node scripts/development-landscape-github.mjs \
@@ -79,13 +79,9 @@ node scripts/development-landscape-quality.mjs gate \
   --policy development/development-landscape-quality-policy.example.json
 ```
 
-The registered temporal Git MCP is read-capable by default. Mutating branch/worktree/file/commit tools remain disabled unless the host explicitly sets:
+The temporal Git adapter and its stdio MCP are read-only in v0.2. All branch/worktree/file/commit mutations are suspended, including when the former write-enable variable is set. For local status and historical blob reads, the operator must supply `CONSCIOS_DEVELOPMENT_READ_ROOTS` as a JSON array of absolute trusted worktree roots. Capability-profile results are advisory, not execution grants. Do not expose these adapters remotely.
 
-```bash
-CONSCIOS_DEVELOPMENT_WRITE_ENABLE=1
-```
-
-Even when enabled, the adapter refuses writes on `main`, `master`, or the repository's declared default branch; historical development is performed through new counterfactual branches/worktrees rather than destructive history rewriting.
+Private GitHub export requires explicit `--include-private`, authentication and a new output file in a canonical owner-only POSIX directory outside Git worktrees; Windows private export is unsupported. For collection budgets, commit-pinned structure and evidence checksums, see the [v0.2 contract](interfaces/development-landscape/V02.md).
 
 ## Repository anatomy
 

@@ -1,3 +1,5 @@
+> **Historical design — superseded for operation by [v0.2](../interfaces/development-landscape/V02.md).** The mutation interface described in this document is retired. Do not use the former write-enable variable to attempt mutations. Private collection is now explicit opt-in; local Git reads require an operator allowlist.
+
 # Development Landscape v0.1 — Temporal Repository Ecosystem
 
 ## Status
@@ -227,7 +229,7 @@ GitHub mode uses a balanced round-robin history sampler and labels its history s
 - bounded UTF-8 file writes in non-protected worktrees;
 - commits of already-staged changes.
 
-Mutation requires `CONSCIOS_DEVELOPMENT_WRITE_ENABLE=1`.
+Historically, v0.1 used a write-enable environment flag. **This is not an operational instruction:** v0.2 rejects all mutation commands even if that flag is present.
 
 The adapter does not expose force push, rebase, reset, branch deletion, merge, or protected-default-branch writes. File writes reject traversal and symlink escapes. Counterfactual worktrees are created under the ignored `.runtime/worktrees/` surface.
 
