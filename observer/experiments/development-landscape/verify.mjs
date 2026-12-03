@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
+import {collectHistories} from '../../../scripts/development-landscape-github.mjs';
+import {collectStructure} from '../../../scripts/development-landscape-structure.mjs';
 
 const ROOT=path.resolve(new URL('../../..',import.meta.url).pathname);
 const run=(file,args=[],options={})=>execFileSync(process.execPath,[file,...args],{cwd:ROOT,encoding:'utf8',stdio:['ignore','pipe','pipe'],env:{...process.env,...(options.env||{})}}).trim();
@@ -41,7 +43,7 @@ assert.equal(mcp.tools,4);
 const gitMcp=JSON.parse(run('scripts/development-landscape-git-mcp.mjs',['--self-test']));
 assert.equal(gitMcp.ok,true);
 assert.equal(gitMcp.networkListeners,0);
-assert.equal(gitMcp.tools,7);
+assert.equal(gitMcp.tools,3); // v0.2 intentionally retires all four mutation RPCs
 assert.equal(gitMcp.mutationsEnabled,false);
 
 for(const file of ['scripts/development-landscape-mcp.mjs','scripts/development-landscape-git-mcp.mjs']){
@@ -84,30 +86,125 @@ try{
   },null,2));
 
   const base=['--landscape',artifact,'--repository','repository:self'];
-  const status=JSON.parse(run('scripts/development-landscape-git.mjs',['status',...base]));
+  const readEnv={CONSCIOS_DEVELOPMENT_READ_ROOTS:JSON.stringify([repo])};
+  assert.throws(()=>run('scripts/development-landscape-git.mjs',['status',...base],{env:{CONSCIOS_DEVELOPMENT_READ_ROOTS:'[]'}}),/allowlist/);
+  const status=JSON.parse(run('scripts/development-landscape-git.mjs',['status',...base],{env:readEnv}));
   assert.equal(status.branch,'main');assert.equal(status.writeEnabled,false);assert.equal(status.protectedBranch,true);
 
-  const read=JSON.parse(run('scripts/development-landscape-git.mjs',['read-file',...base,'--profile','observer','--ref','HEAD','--file','a.txt']));
+  const read=JSON.parse(run('scripts/development-landscape-git.mjs',['read-file',...base,'--profile','observer','--ref','HEAD','--file','a.txt'],{env:readEnv}));
   assert.match(read.content,/alpha/);
+  assert.equal(read.content,'alpha\n');assert.equal(read.commit,first);assert.equal(Buffer.from(read.contentBase64,'base64').toString(),'alpha\n');assert.equal(read.bytes,6);assert.equal(read.sha256, (await import('node:crypto')).createHash('sha256').update('alpha\n').digest('hex'));
 
-  assert.throws(()=>run('scripts/development-landscape-git.mjs',['create-branch',...base,'--branch','feature/test','--reason','verification']),/writes are disabled/);
-
-  const writeEnv={CONSCIOS_DEVELOPMENT_WRITE_ENABLE:'1'};
-  const created=JSON.parse(run('scripts/development-landscape-git.mjs',['create-branch',...base,'--branch','feature/test','--reason','verification'],{env:writeEnv}));
-  assert.equal(created.branch,'feature/test');
-  git(repo,['checkout','feature/test']);
+  // v0.2 containment replaces legacy successful mutation with fail-closed behavior.
+  // Keep the real repository fixture and verify denial plus unchanged Git state.
   const contentFile=path.join(temp,'content.txt');fs.writeFileSync(contentFile,'beta\n');
-  const written=JSON.parse(run('scripts/development-landscape-git.mjs',['write-file',...base,'--file','b.txt','--content-file',contentFile,'--reason','verification'],{env:writeEnv}));
-  assert.equal(written.branch,'feature/test');
-  git(repo,['add','b.txt']);
-  const committed=JSON.parse(run('scripts/development-landscape-git.mjs',['commit-staged',...base,'--message','add beta','--reason','verification'],{env:writeEnv}));
-  assert.equal(committed.branch,'feature/test');
-  assert.notEqual(committed.head,first);
+  const commands=[
+    ['create-branch',...base,'--branch','feature/test','--reason','verification'],
+    ['write-file',...base,'--file','b.txt','--content-file',contentFile,'--reason','verification'],
+    ['commit-staged',...base,'--message','add beta','--reason','verification'],
+    ['counterfactual-worktree',...base,'--profile','counterfactual','--ref','main','--name','past-a','--reason','compare historical alternative']
+  ];
+  const refs=git(repo,['show-ref']);
+  const worktrees=git(repo,['worktree','list','--porcelain']);
+  // Exercise a real staged edit on a non-default branch, not only protected main.
+  git(repo,['checkout','-b','fixture/local']);
+  fs.writeFileSync(path.join(repo,'staged.txt'),'operator fixture\n');
+  git(repo,['add','staged.txt']);
+  const candidateRefs=git(repo,['show-ref']);
+  const candidateWorktrees=git(repo,['worktree','list','--porcelain']);
+  const staged=git(repo,['status','--porcelain']);
+  for(const env of [{CONSCIOS_DEVELOPMENT_WRITE_ENABLE:'0'},{CONSCIOS_DEVELOPMENT_WRITE_ENABLE:'1'}]){
+    for(const args of commands)assert.throws(()=>run('scripts/development-landscape-git.mjs',args,{env}),/writes suspended/);
+    assert.equal(git(repo,['rev-parse','HEAD']),first);
+    assert.equal(git(repo,['show-ref']),candidateRefs);
+    assert.equal(git(repo,['worktree','list','--porcelain']),candidateWorktrees);
+    assert.equal(git(repo,['status','--porcelain']),staged);
+    assert.equal(fs.existsSync(path.join(repo,'b.txt')),false);
+    assert.equal(fs.existsSync(path.join(repo,'.runtime','worktrees','past-a')),false);
+    const after=JSON.parse(run('scripts/development-landscape-git.mjs',['status',...base],{env:{...env,...readEnv}}));
+    assert.equal(after.writeEnabled,false);
+    assert.equal(after.branch,'fixture/local');
+  }
+  assert.notEqual(candidateRefs,refs);
+  assert.notEqual(candidateWorktrees,worktrees);
 
-  const counterfactual=JSON.parse(run('scripts/development-landscape-git.mjs',['counterfactual-worktree',...base,'--profile','counterfactual','--ref','main','--name','past-a','--reason','compare historical alternative'],{env:writeEnv}));
-  assert.equal(counterfactual.branch,'counterfactual/past-a');
-  assert.ok(fs.existsSync(counterfactual.worktree));
-  assert.equal(git(counterfactual.worktree,['rev-parse','HEAD']),first);
 }finally{fs.rmSync(temp,{recursive:true,force:true});}
 
-console.log(JSON.stringify({ok:true,landscape,quality,mcp,gitMcp,temporalGit:true}));
+const containment=JSON.parse(run('scripts/verify-development-landscape-v02.mjs'));
+assert.equal(containment.ok,true);
+// Offline API fixtures exercise pinned refs, duplicate ancestry, truncation,
+ // bounded structural evidence and no symlink traversal. Existing checks above remain.
+const shaA='a'.repeat(40),shaB='b'.repeat(40),shaC='c'.repeat(40),treeSha='d'.repeat(40),blobA='e'.repeat(40),blobB='f'.repeat(40);
+const requested=[];
+const mock={get:async url=>{
+  requested.push(url);
+  if(url.includes('/branches?'))return [{name:'main',commit:{sha:shaA}},{name:'feature',commit:{sha:shaB}}];
+  if(url.includes('/commits?sha='+shaA))return [{sha:shaA},{sha:shaC}];
+  if(url.includes('/commits?sha='+shaB))return [{sha:shaB},{sha:shaC}];
+  throw Error('unexpected request '+url);
+}};
+const input=[{full_name:'fixture/project',default_branch:'main'}];
+const h=await collectHistories(mock,input,10,1,10,true);
+assert.equal(h[0].loaded.length,3);
+assert.equal(h[0].complete,true);
+assert.equal(new Set(h[0].loaded.map(x=>x.sha)).size,3);
+assert.ok(requested.some(x=>x.includes('sha='+shaA)));
+assert.ok(requested.some(x=>x.includes('sha='+shaB)));
+const capped=await collectHistories(mock,input,1,1,10,true);
+assert.equal(capped[0].loaded.length,1);
+assert.equal(capped[0].complete,false);
+const missing=await collectHistories({get:async url=>{if(url.includes('/branches?'))return [];throw Error('unavailable');}},input,10,1,10,true);
+assert.equal(missing[0].complete,false);
+const sourceA="import { b } from './b.js'; export function a(){return b}";
+const sourceB="export const b=1;";
+const blobRequests=[];
+const treeMock={get:async url=>{
+ if(url.endsWith('/git/commits/'+shaA))return {sha:shaA,tree:{sha:treeSha}};
+ if(url.endsWith('/git/trees/'+treeSha+'?recursive=1'))return {sha:treeSha,truncated:false,tree:[
+  {path:'src',type:'tree',mode:'040000',sha:shaC},
+  {path:'src/a.js',type:'blob',mode:'100644',sha:blobA,size:Buffer.byteLength(sourceA)},
+  {path:'src/b.js',type:'blob',mode:'100644',sha:blobB,size:Buffer.byteLength(sourceB)},
+  {path:'src/link.js',type:'blob',mode:'120000',sha:shaB,size:10}
+ ]};
+ const key=url.split('/').at(-1);blobRequests.push(key);
+ if(key!==blobA&&key!==blobB)throw Error('unexpected blob');
+ const data=key===blobA?sourceA:sourceB;
+ return {sha:key,size:Buffer.byteLength(data),encoding:'base64',content:Buffer.from(data).toString('base64')};
+}};
+const structure=await collectStructure(treeMock,'fixture/project','repository:self',shaA,{entryCap:10,scanCap:2});
+assert.equal(structure.meta.treeComplete,true);
+assert.equal(structure.meta.scanSucceeded,2);
+assert.deepEqual(blobRequests,[blobA,blobB]);
+assert.ok(structure.nodes.some(n=>n.type==='Symlink'));
+assert.ok(structure.nodes.some(n=>n.type==='Symbol'&&n.label==='a'));
+assert.ok(structure.edges.some(e=>e.type==='IMPORTS'&&e.confidence===.6));
+assert.equal(new Set(structure.nodes.map(n=>n.id)).size,structure.nodes.length);
+const allIds=new Set(['repository:self',...structure.nodes.map(n=>n.id)]);
+assert.ok(structure.edges.every(e=>allIds.has(e.source)&&allIds.has(e.target)));
+assert.ok(!JSON.stringify(structure).includes(sourceA));
+const bounded=await collectStructure(treeMock,'fixture/project','repository:self',shaA,{entryCap:1,scanCap:0});
+assert.equal(bounded.meta.includedEntries,1);
+assert.equal(bounded.meta.treeComplete,false);
+assert.equal(bounded.meta.scanAttempted,0);
+const {evidenceDigest,checkEvidence,privateDestination,writeArtifact,RequestBudget}=await import('../../../scripts/development-landscape-integrity.mjs');
+const a={nodes:[{id:'x',properties:{value:1}}],edges:[{source:'x',confidence:.5}],source:{scope:'fixture'}};
+a.evidenceSha256=evidenceDigest(a);
+assert.equal(checkEvidence(a),true);
+assert.equal(checkEvidence({...a,nodes:[{id:'x',properties:{value:2}}]}),false);
+assert.equal(checkEvidence({...a,edges:[{source:'x',confidence:.6}]}),false);
+assert.equal(checkEvidence({...a,source:{scope:'other'}}),false);
+assert.equal(evidenceDigest({b:1,a:2}),evidenceDigest({a:2,b:1}));
+let clock=0;const budget=new RequestBudget(2,100,()=>clock);
+assert.equal(budget.take(),100);clock=25;assert.equal(budget.take(),75);assert.throws(()=>budget.take(),/budget exhausted/);
+const elapsed=new RequestBudget(10,10,()=>clock);clock+=11;assert.throws(()=>elapsed.take(),/budget exhausted/);
+if(process.platform!=='win32'){
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'landscape-private-'));try{
+  const privateOut=path.join(dir,'private.json');
+  writeArtifact(privateOut,a,{privateOutput:true,cwd:ROOT});
+  assert.equal(fs.statSync(privateOut).mode&0o777,0o600);assert.equal(checkEvidence(JSON.parse(fs.readFileSync(privateOut))),true);
+  assert.throws(()=>writeArtifact(privateOut,a,{privateOutput:true,cwd:ROOT}),/new file/);
+  fs.chmodSync(dir,0o755);assert.throws(()=>privateDestination(path.join(dir,'unsafe.json'),{cwd:ROOT}),/owner-only/);
+  fs.chmodSync(dir,0o700);assert.throws(()=>privateDestination(path.join(ROOT,'unsafe.json'),{cwd:ROOT}));
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+}
+console.log(JSON.stringify({ok:true,landscape,quality,mcp,gitMcp,temporalGit:true,containment,pinnedHistory:true,structuralFixture:true,reviewHardening:true}));

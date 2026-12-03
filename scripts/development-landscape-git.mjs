@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import crypto from 'node:crypto';
+import {checkEvidence} from './development-landscape-integrity.mjs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -15,13 +17,14 @@ const MAX_READ_BYTES=512*1024;
 const MAX_WRITE_BYTES=1024*1024;
 
 function git(root,args,{soft=false,input=null}={}){
-  try{return execFileSync('git',args,{cwd:root,encoding:'utf8',input,stdio:['pipe','pipe','pipe'],maxBuffer:8*1024*1024}).trim();}
+  try{return execFileSync('git',['-c','core.fsmonitor=false',...args],{cwd:root,encoding:'utf8',input,env:{...process.env,GIT_OPTIONAL_LOCKS:'0'},timeout:15000,stdio:['pipe','pipe','pipe'],maxBuffer:8*1024*1024}).trim();}
   catch(error){if(soft)return'';throw new Error((error.stderr||error.message||String(error)).toString().trim());}
 }
 function loadLandscape(){
   const file=arg('--landscape',process.env.CONSCIOS_DEVELOPMENT_LANDSCAPE||'artifacts/development-landscape/current.json');
   const data=readJson(file);
   if(data.kind!=='conscios-development-landscape')throw new Error('unsupported Development Landscape artifact');
+  if(Object.hasOwn(data,'evidenceSha256')&&!checkEvidence(data))throw Error('landscape evidence checksum mismatch');
   return data;
 }
 function repoFrom(data,selector){
@@ -30,25 +33,30 @@ function repoFrom(data,selector){
   if(!repo)throw new Error(`unknown repository: ${s}`);
   if(!repo.localPath)throw new Error(`repository ${s} has no localPath; clone it locally and rebuild the landscape before using Git execution`);
   const root=fs.realpathSync(repo.localPath);
-  if(git(root,['rev-parse','--is-inside-work-tree'],{soft:true})!=='true')throw new Error(`not a Git worktree: ${root}`);
+  const roots=JSON.parse(process.env.CONSCIOS_DEVELOPMENT_READ_ROOTS||'[]');
+  if(!Array.isArray(roots)||roots.length>128||!roots.every(x=>typeof x==='string'&&path.isAbsolute(x))||!roots.some(x=>fs.realpathSync(x)===root))throw Error('repository outside operator read allowlist');
+  if(git(root,['rev-parse','--show-toplevel'],{soft:true})!==root||git(root,['rev-parse','--is-inside-work-tree'],{soft:true})!=='true')throw new Error(`not a Git worktree: ${root}`);
   return {repo,root};
 }
 function authorization(data,profile,temporalScope,operation,reason=''){
-  const value=data.capabilityProfiles?.[profile]?.[temporalScope]?.[operation];
+  const own=(o,k)=>o&&typeof o==='object'&&Object.hasOwn(o,k)?o[k]:null;
+  const value=own(own(own(data.capabilityProfiles,profile),temporalScope),operation);
   let allowed=value===true,requireReason=false,policyReason=null;
   if(value&&typeof value==='object'){
     allowed=value.allow===true;requireReason=value.requireReason===true;policyReason=value.reason||null;
     if(allowed&&requireReason&&!String(reason).trim()){allowed=false;policyReason='reason-required';}
   }
-  return {allowed,profile,temporalScope,operation,requireReason,reason:allowed?null:(policyReason||'not-authorized')};
+  return {allowed,executionAuthorized:false,profile,temporalScope,operation,requireReason,reason:allowed?null:(policyReason||'not-authorized')};
 }
 function requireAuth(data,profile,time,operation,reason){
   const decision=authorization(data,profile,time,operation,reason);
   if(!decision.allowed)throw new Error(`capability denied: ${JSON.stringify(decision)}`);
   return decision;
 }
+// Containment: observational capability declarations are not trusted execution grants.
+// Re-enable only after authenticated, commit-bound AMEE authorization is implemented.
 function requireWrites(){
-  if(process.env.CONSCIOS_DEVELOPMENT_WRITE_ENABLE!=='1')throw new Error('development writes are disabled; set CONSCIOS_DEVELOPMENT_WRITE_ENABLE=1 explicitly');
+  throw new Error('development writes suspended pending authenticated AMEE authorization');
 }
 function currentBranch(root){return git(root,['branch','--show-current'],{soft:true})||null;}
 function protectedBranches(repo){
@@ -75,17 +83,24 @@ function safePath(root,relative,{allowMissing=true}={}){
 }
 function status(data,selector){
   const {repo,root}=repoFrom(data,selector);
-  const branch=currentBranch(root),head=git(root,['rev-parse','HEAD']),porcelain=git(root,['status','--porcelain=v1'],{soft:true});
-  return {repository:repo.id,root,branch,head,clean:!porcelain,changes:porcelain?porcelain.split(/\r?\n/).filter(Boolean):[],writeEnabled:process.env.CONSCIOS_DEVELOPMENT_WRITE_ENABLE==='1',protectedBranch:branch?protectedBranches(repo).has(branch):true};
+  const branch=currentBranch(root),head=git(root,['rev-parse','HEAD']),porcelain=git(root,['status','--porcelain=v1']);
+  return {repository:repo.id,root,branch,head,clean:!porcelain,changes:porcelain?porcelain.split(/\r?\n/).filter(Boolean):[],writeEnabled:false,protectedBranch:branch?protectedBranches(repo).has(branch):true};
 }
 function readFileAt(data,args){
   const {repo,root}=repoFrom(data,args.repository),ref=clean(args.ref||'HEAD'),file=clean(args.file);
   if(!validRef(ref))throw new Error('invalid Git ref');
   if(!file||path.isAbsolute(file)||file.includes('..'))throw new Error('invalid repository file path');
   requireAuth(data,args.profile||'observer',ref==='HEAD'?'present':'past','read',args.reason||'');
-  const out=git(root,['show',`${ref}:${file}`]);
-  if(Buffer.byteLength(out)>MAX_READ_BYTES)throw new Error(`file exceeds read cap of ${MAX_READ_BYTES} bytes`);
-  return {repository:repo.id,ref,file,content:out};
+  const commit=git(root,['rev-parse','--verify',ref+'^{commit}']);
+  if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(commit))throw Error('invalid resolved commit');
+  const object=commit+':'+file;
+  if(git(root,['cat-file','-t',object])!=='blob')throw Error('repository path must resolve to a blob');
+  const size=Number(git(root,['cat-file','-s',object]));
+  if(!Number.isSafeInteger(size)||size<0||size>MAX_READ_BYTES)throw Error('file exceeds read cap');
+  const bytes=execFileSync('git',['cat-file','blob',object],{cwd:root,encoding:null,timeout:15000,maxBuffer:MAX_READ_BYTES+1024,env:{...process.env,GIT_OPTIONAL_LOCKS:'0'}});
+  if(bytes.length!==size)throw Error('blob size mismatch');
+  let content=null;try{content=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);}catch{}
+  return {repository:repo.id,ref,commit,file,content,contentBase64:bytes.toString('base64'),sha256:crypto.createHash('sha256').update(bytes).digest('hex'),bytes:size};
 }
 function createBranch(data,args){
   requireWrites();const {repo,root}=repoFrom(data,args.repository),profile=args.profile||'developer',reason=args.reason||'',branch=clean(args.branch),ref=clean(args.ref||'HEAD');
@@ -149,8 +164,7 @@ if(process.argv[1]&&fileURLToPath(import.meta.url)===path.resolve(process.argv[1
   else if(cmd==='create-branch')out=createBranch(data,{...common,branch:arg('--branch'),ref:arg('--ref','HEAD')});
   else if(cmd==='counterfactual-worktree')out=counterfactualWorktree(data,{...common,profile:arg('--profile','counterfactual'),ref:arg('--ref'),name:arg('--name')});
   else if(cmd==='write-file'){
-    const contentFile=arg('--content-file');if(!contentFile)throw new Error('--content-file required for CLI write-file');
-    out=writeFile(data,{...common,file:arg('--file'),content:fs.readFileSync(path.resolve(contentFile),'utf8')});
+    requireWrites();
   }else if(cmd==='commit-staged')out=commitStaged(data,{...common,message:arg('--message')});
   else throw new Error('status | read-file | authorize | create-branch | counterfactual-worktree | write-file | commit-staged');
   console.log(JSON.stringify(out,null,2));
