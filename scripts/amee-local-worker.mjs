@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {sha256,validateWorkerResult} from './amee-worker-jobs.mjs';
+import {verifyScopedJob} from './amee-dispatch.mjs';
 
 const fail=message=>{throw new Error(message)};
 const maxOutput=2*1024*1024;
@@ -25,9 +26,12 @@ export function verifyJobIdentity(job){
 // Docker socket, sibling context, or output directory.
 export function sandboxRunArgs(job,{imageId,name}){
   verifyJobIdentity(job);
+  return containerArgs(job,{imageId,name});
+}
+function containerArgs(job,{imageId,name}){
   if(!/^sha256:[a-f0-9]{64}$/.test(imageId)||!/^amee-[a-f0-9]{32}$/.test(name))fail('Invalid immutable image ID or container name');
   return ['run','--rm','-i','--name',name,'--pull=never','--network=none',
-    '--read-only','--cap-drop=ALL','--security-opt=no-new-privileges=true',
+    '--read-only','--log-driver=none','--no-healthcheck','--cap-drop=ALL','--security-opt=no-new-privileges=true',
     '--user=65534:65534','--ipc=none','--pids-limit=64','--cpus=1',
     '--memory='+job.limits.memoryMiB+'m','--memory-swap='+job.limits.memoryMiB+'m',
     '--ulimit=nofile=256:256','--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=16m',
@@ -37,8 +41,14 @@ export function sandboxRunArgs(job,{imageId,name}){
 // Trusted local coordinator invokes a pinned, preinstalled fixture image.
 // The Docker daemon and image are operator-controlled trust boundaries.
 // No registry pull, no remote daemon, no arbitrary command, no live model.
-export function runLocalFixture(job,{dockerBinary,socketPath,imageId}={}){
+export function runLocalFixture(job,options={}){
   verifyJobIdentity(job);
+  const {raw,durationMs,imageId}=runContainer(job,options);
+  const result=JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(raw));
+  return {...validateWorkerResult(job,result),execution:{kind:'rootless-container-fixture',imageId,durationMs,tokensMeasured:false,acceptanceTestsRun:false}};
+}
+
+function runContainer(job,{dockerBinary,socketPath,imageId}={}){
   if(process.platform!=='linux')fail('Rootless Docker fixture runner requires Linux');
   if(typeof dockerBinary!=='string'||!path.isAbsolute(dockerBinary)||
      !fs.statSync(dockerBinary).isFile())fail('Explicit trusted Docker binary required');
@@ -69,13 +79,11 @@ export function runLocalFixture(job,{dockerBinary,socketPath,imageId}={}){
       fail('Unexpected local image identity, volumes or healthcheck');
     attempted=true;
     const started=performance.now();
-    const raw=call(sandboxRunArgs(job,{imageId,name}),{
+    const raw=call(containerArgs(job,{imageId,name}),{
       input:Buffer.from(JSON.stringify(job),'utf8'),timeout:job.limits.milliseconds,maxBuffer:maxOutput});
     const durationMs=Math.round(performance.now()-started);
     if(raw.length>maxOutput)fail('Worker output exceeds limit');
-    const result=JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(raw));
-    return {...validateWorkerResult(job,result),execution:{kind:'rootless-container-fixture',imageId,durationMs,
-      tokensMeasured:false,acceptanceTestsRun:false}};
+    return {raw,durationMs,imageId};
   }finally{
     // Even when a client times out, terminate any corresponding container.
     // Failure to confirm cleanup is an execution failure, not a success.
@@ -89,12 +97,44 @@ export function runLocalFixture(job,{dockerBinary,socketPath,imageId}={}){
   }
 }
 
+const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+export function verifyModelApproval(job,{imageId,approval}={}){
+  verifyScopedJob(job);
+  if(job.mode!=='reviewed-proposal'||!/^sha256:[a-f0-9]{64}$/.test(job.expert.modelRevision))fail('Reviewed digest-pinned model job required');
+  if(!/^sha256:[a-f0-9]{64}$/.test(imageId)||
+     !exact(approval,['jobId','imageId','configurationSha256','isolationSmokeTestSha256','allowProposalInference'])||
+     approval.jobId!==job.jobId||approval.imageId!==imageId||
+     !/^[a-f0-9]{64}$/.test(approval.configurationSha256)||!/^[a-f0-9]{64}$/.test(approval.isolationSmokeTestSha256)||
+     approval.allowProposalInference!==true)fail('Explicit local operator model approval and isolation attestation required');
+  // This is a trusted-operator assertion, not a verification of smoke-test
+  // evidence or authorization derived from a remote ticket.
+}
+export function validateModelEnvelope(job,envelope,options){
+  verifyModelApproval(job,options);
+  if(!exact(envelope,['result','telemetry']))fail('Invalid model envelope');
+  const t=envelope.telemetry;
+  if(!exact(t,['promptTokens','completionTokens','totalTokens','modelSha256','configurationSha256','accounting'])||
+    !integer(t.promptTokens,1,job.limits.tokens)||!integer(t.completionTokens,0,job.limits.tokens)||
+    t.totalTokens!==t.promptTokens+t.completionTokens||t.totalTokens>job.limits.tokens||
+    'sha256:'+t.modelSha256!==job.expert.modelRevision||t.configurationSha256!==options.approval.configurationSha256||
+    t.accounting!=='trusted-local-tokenizer-and-backend')fail('Model token accounting or artifact identity mismatch');
+  return {...validateWorkerResult(job,envelope.result),telemetry:t};
+}
+export function runLocalModel(job,options={}){
+  verifyModelApproval(job,options);
+  const {raw,durationMs,imageId}=runContainer(job,options);
+  const envelope=JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(raw));
+  return {...validateModelEnvelope(job,envelope,options),execution:{kind:'rootless-container-model-proposal',imageId,
+    durationMs,tokensMeasuredBy:'trusted-image-backend',acceptanceTestsRun:false}};
+}
+
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
-  const [jobFile,dockerBinary,socketPath,imageId,...rest]=process.argv.slice(2);
+  const [jobFile,dockerBinary,socketPath,imageId,approvalFile,...rest]=process.argv.slice(2);
   if(!jobFile||!dockerBinary||!socketPath||!imageId||rest.length)
-    fail('Usage: node scripts/amee-local-worker.mjs job.json /absolute/docker /absolute/socket sha256:...');
+    fail('Usage: node scripts/amee-local-worker.mjs job.json /absolute/docker /absolute/socket sha256:... [local-approval.json]');
   const stat=fs.statSync(jobFile);
   if(!stat.isFile()||stat.size>maxInput)fail('Invalid job input file');
   const job=JSON.parse(fs.readFileSync(jobFile,'utf8'));
-  process.stdout.write(JSON.stringify(runLocalFixture(job,{dockerBinary,socketPath,imageId}),null,2)+'\n');
+  const result=approvalFile?runLocalModel(job,{dockerBinary,socketPath,imageId,approval:JSON.parse(fs.readFileSync(approvalFile,'utf8'))}):runLocalFixture(job,{dockerBinary,socketPath,imageId});
+  process.stdout.write(JSON.stringify(result,null,2)+'\n');
 }
