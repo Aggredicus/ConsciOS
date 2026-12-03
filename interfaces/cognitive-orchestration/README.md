@@ -30,3 +30,19 @@ Run observer/experiments/cognitive-orchestration/verify.mjs through the existing
 ## Remaining production requirements
 
 Provision real pinned model images and operator-approved workers; verify local isolation and model quality on the actual host. Recover and audit the existing Workshop distributed coordinator before building a transport adapter. Connect a supported authenticated MCP endpoint only after approval and review. Verify typed live feedback, scheduling, replay recovery, independent acceptance, and benchmark outcomes before claiming a production autonomous expert system. This increment is a bounded proposal loop and local interface, not a continuously running brain or an automatic merger.
+
+## Reviewed local model batch (follow-on candidate)
+
+The local-only amee-cognitive-local-batch.mjs composes the reviewed job builder and the existing rootless Docker model runner. It does not add a scheduler, expose a remote inference endpoint, or bypass the per-job approval requirement. It prepares jobs with the signed registry and evidence trust configuration; fixture execution mode is not accepted.
+
+From the exact trusted clean checkout, create a private owner-only Linux directory outside Git. Use fresh output names. The private config JSON contains exactly input (the deliberate request), selection (existing AMEE selection budget/suite), registry, evidenceTrust (trusted reviewer keys, attestations, artifactRoot). Do not commit these files. Prepare the job set with:
+
+    node scripts/amee-cognitive-local-batch.mjs prepare /absolute/private/config.json /absolute/private/prepared.json
+
+The local operator independently reviews each exact job and supplies a separate private approvals JSON: dockerBinary, socketPath, approvals (one item per job). Each item contains approval (the existing verifyModelApproval contract: jobId, imageId, configurationSha256, isolationSmokeTestSha256, allowProposalInference) and smokeTestFile (absolute private path to actual independently assessed isolation evidence). The script checks the evidence bytes against the approval digest but does not establish the semantic adequacy of the smoke test. The model image and configuration must be independently provisioned and pinned. Never substitute fixture credentials, digests, or outcomes for actual evidence.
+
+    node scripts/amee-cognitive-local-batch.mjs run /absolute/private/config.json /absolute/private/results.json /absolute/private/approvals.json
+
+The run path regenerates the reviewed job set, rejects incomplete teams or missing/duplicate/stale approvals, preflights all jobs before launching any worker, and invokes the existing runner serially. It rechecks the exact clean source before/after each worker, stops after the first execution failure, and never retries automatically. Results are candidate-only, require independent acceptance, and confer no merge or evidence-admission authority. Private files require owner-only POSIX permissions, canonical parent path, and no final symlink. Results are published via the existing exclusive private artifact writer; an output publication failure does not authorize a retry. Do not place inputs, credentials or outputs in any repository or shared/synced folder.
+
+This is an actual local code path for approved model inference, but CI exercises only synthetic signed preflight evidence and unavailable-worker fail-closed behavior. Real inference, isolation, live worker transport and a ChatGPT connection are not verified. The recovered LAW Swarm branch agent/rust-swarm-original-v0 at 138700f11185a8aff3cabc77f1fd1f105bd2506f is still a separate experimental three-tool SSH prototype, not a compatible AMEE execution backend; do not pass AMEE job data or authority to it. Its durable queue and transport can be assessed independently before a future compatible adapter is reviewed.
