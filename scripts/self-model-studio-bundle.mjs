@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import {buildAmeeStudio} from './amee-studio-observation.mjs';
 
 const argv=process.argv.slice(2);
 const arg=(n,d=null)=>{const i=argv.indexOf(n);return i>=0?argv[i+1]:d};
 const template=arg('--template','tools/self-model-studio/index.html');
 const data=arg('--data');
 const history=arg('--history');
+const ameeJobs=arg('--amee-jobs');
+const ameeCandidates=argv.flatMap((v,i)=>v==='--amee-candidate'?[argv[i+1]]:[]);
 const tooltip=arg('--tooltip','tools/self-model-studio/tooltip.js');
 const out=arg('--out','artifacts/self-model/studio/index.html');
 if(!data)throw new Error('--data is required');
@@ -25,6 +28,17 @@ if(history){
   if(!bundled.includes(historyMarker))throw new Error('history-data marker missing from template');
   bundled=bundled.replace(historyMarker,`<script id="history-data" type="application/json">${safePayload(temporal)}</script>`);
 }
+
+// Embed only the allowlisted observation projection, never a raw worker job.
+const readPrivate=file=>{
+  const stat=fs.lstatSync(file);
+  if(!stat.isFile()||stat.size>32*1024*1024)throw new Error('Invalid AMEE input');
+  return JSON.parse(fs.readFileSync(file,'utf8'));
+};
+const amee=buildAmeeStudio({jobSet:ameeJobs?readPrivate(ameeJobs):null,candidates:ameeCandidates.map(readPrivate)});
+const ameeMarker='<script id="amee-data" type="application/json">{"embedded":false}</script>';
+if(bundled.includes(ameeMarker))bundled=bundled.replace(ameeMarker,()=>'<script id="amee-data" type="application/json">'+safePayload(amee)+'</script>');
+else if(ameeJobs||ameeCandidates.length)throw new Error('AMEE marker missing from template');
 
 if(fs.existsSync(tooltip)){
   const enhancement=fs.readFileSync(tooltip,'utf8').replace(/<\/script/gi,'<\\/script');
