@@ -11,7 +11,7 @@ export function canonical(value){
 }
 export function evidenceDigest(artifact){
   const {evidenceSha256,...payload}=artifact;
-  return crypto.createHash('sha256').update(canonical(payload)).digest('hex');
+  return crypto.createHash('sha256').update(canonical(JSON.parse(JSON.stringify(payload)))).digest('hex');
 }
 // This is a content checksum, not an authenticated signature.
 export function checkEvidence(artifact){
