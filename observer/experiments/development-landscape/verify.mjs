@@ -41,7 +41,7 @@ assert.equal(mcp.tools,4);
 const gitMcp=JSON.parse(run('scripts/development-landscape-git-mcp.mjs',['--self-test']));
 assert.equal(gitMcp.ok,true);
 assert.equal(gitMcp.networkListeners,0);
-assert.equal(gitMcp.tools,7);
+assert.equal(gitMcp.tools,3); // v0.2 intentionally retires all four mutation RPCs
 assert.equal(gitMcp.mutationsEnabled,false);
 
 for(const file of ['scripts/development-landscape-mcp.mjs','scripts/development-landscape-git-mcp.mjs']){
@@ -90,24 +90,41 @@ try{
   const read=JSON.parse(run('scripts/development-landscape-git.mjs',['read-file',...base,'--profile','observer','--ref','HEAD','--file','a.txt']));
   assert.match(read.content,/alpha/);
 
-  assert.throws(()=>run('scripts/development-landscape-git.mjs',['create-branch',...base,'--branch','feature/test','--reason','verification']),/writes are disabled/);
-
-  const writeEnv={CONSCIOS_DEVELOPMENT_WRITE_ENABLE:'1'};
-  const created=JSON.parse(run('scripts/development-landscape-git.mjs',['create-branch',...base,'--branch','feature/test','--reason','verification'],{env:writeEnv}));
-  assert.equal(created.branch,'feature/test');
-  git(repo,['checkout','feature/test']);
+  // v0.2 containment replaces legacy successful mutation with fail-closed behavior.
+  // Keep the real repository fixture and verify denial plus unchanged Git state.
   const contentFile=path.join(temp,'content.txt');fs.writeFileSync(contentFile,'beta\n');
-  const written=JSON.parse(run('scripts/development-landscape-git.mjs',['write-file',...base,'--file','b.txt','--content-file',contentFile,'--reason','verification'],{env:writeEnv}));
-  assert.equal(written.branch,'feature/test');
-  git(repo,['add','b.txt']);
-  const committed=JSON.parse(run('scripts/development-landscape-git.mjs',['commit-staged',...base,'--message','add beta','--reason','verification'],{env:writeEnv}));
-  assert.equal(committed.branch,'feature/test');
-  assert.notEqual(committed.head,first);
+  const commands=[
+    ['create-branch',...base,'--branch','feature/test','--reason','verification'],
+    ['write-file',...base,'--file','b.txt','--content-file',contentFile,'--reason','verification'],
+    ['commit-staged',...base,'--message','add beta','--reason','verification'],
+    ['counterfactual-worktree',...base,'--profile','counterfactual','--ref','main','--name','past-a','--reason','compare historical alternative']
+  ];
+  const refs=git(repo,['show-ref']);
+  const worktrees=git(repo,['worktree','list','--porcelain']);
+  // Exercise a real staged edit on a non-default branch, not only protected main.
+  git(repo,['checkout','-b','fixture/local']);
+  fs.writeFileSync(path.join(repo,'staged.txt'),'operator fixture\n');
+  git(repo,['add','staged.txt']);
+  const candidateRefs=git(repo,['show-ref']);
+  const candidateWorktrees=git(repo,['worktree','list','--porcelain']);
+  const staged=git(repo,['status','--porcelain']);
+  for(const env of [{CONSCIOS_DEVELOPMENT_WRITE_ENABLE:'0'},{CONSCIOS_DEVELOPMENT_WRITE_ENABLE:'1'}]){
+    for(const args of commands)assert.throws(()=>run('scripts/development-landscape-git.mjs',args,{env}),/writes suspended/);
+    assert.equal(git(repo,['rev-parse','HEAD']),first);
+    assert.equal(git(repo,['show-ref']),candidateRefs);
+    assert.equal(git(repo,['worktree','list','--porcelain']),candidateWorktrees);
+    assert.equal(git(repo,['status','--porcelain']),staged);
+    assert.equal(fs.existsSync(path.join(repo,'b.txt')),false);
+    assert.equal(fs.existsSync(path.join(repo,'.runtime','worktrees','past-a')),false);
+    const after=JSON.parse(run('scripts/development-landscape-git.mjs',['status',...base],{env}));
+    assert.equal(after.writeEnabled,false);
+    assert.equal(after.branch,'fixture/local');
+  }
+  assert.notEqual(candidateRefs,refs);
+  assert.notEqual(candidateWorktrees,worktrees);
 
-  const counterfactual=JSON.parse(run('scripts/development-landscape-git.mjs',['counterfactual-worktree',...base,'--profile','counterfactual','--ref','main','--name','past-a','--reason','compare historical alternative'],{env:writeEnv}));
-  assert.equal(counterfactual.branch,'counterfactual/past-a');
-  assert.ok(fs.existsSync(counterfactual.worktree));
-  assert.equal(git(counterfactual.worktree,['rev-parse','HEAD']),first);
 }finally{fs.rmSync(temp,{recursive:true,force:true});}
 
-console.log(JSON.stringify({ok:true,landscape,quality,mcp,gitMcp,temporalGit:true}));
+const containment=JSON.parse(run('scripts/verify-development-landscape-v02.mjs'));
+assert.equal(containment.ok,true);
+console.log(JSON.stringify({ok:true,landscape,quality,mcp,gitMcp,temporalGit:true,containment}));
