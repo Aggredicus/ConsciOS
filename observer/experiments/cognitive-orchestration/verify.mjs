@@ -111,3 +111,6 @@ assert.equal(slowReplies.length,4);assert.equal(slowReplies[1].error.code,-32600
 assert.deepEqual(slowReplies.filter(x=>!x.error).map(x=>x.id),[1,2,3]);
 console.log('MCP complete frame bounds and slow-reader response backpressure passed.');
 console.log('Cognitive orchestration: bounded feedback, mandatory ownership, direct routes, latched veto, cumulative consultation budget, scoped fixture selection and MCP stdio controls passed.');
+
+// Local runner composition is tested without real model inference.
+await import('./local-batch.mjs');
