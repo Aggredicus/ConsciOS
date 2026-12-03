@@ -14,7 +14,7 @@ const exact=(x,keys)=>object(x)&&Object.keys(x).length===keys.length&&keys.every
 const fail=message=>{throw new Error(message)};
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(x);
 const maxInputBytes=8*1024*1024,maxResultBytes=2*1024*1024,maxFileBytes=512*1024;
-const textDecoder=new TextDecoder('utf-8',{fatal:true});
+const textDecoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
 const textBytes=s=>{if(typeof s!=='string')fail('Expected text');const b=Buffer.from(s,'utf8');if(textDecoder.decode(b)!==s)fail('Invalid Unicode');return b};
 const keys=['id','profileId','role','providerId','modelId','modelRevision','configurationRevision','skill','suite','sourceCommit','artifactSha256','trials','passed','kind'];
 const identity=['profileId','role','providerId','modelId','modelRevision','configurationRevision','skill','suite','sourceCommit'];
@@ -68,7 +68,7 @@ export function admitReviewedRegistry(registry,{agents,trustAnchors,attestations
 export function prepareWorkerJobs(request,registry,{root=process.cwd(),simulation=false,evidenceTrust}={}){
   const policy=loadAmeePolicy(root);
   const bundle=prepareAmeeContexts(request,{root});
-  const admitted=simulation?registry:admitReviewedRegistry(registry,{agents:policy.agents,...evidenceTrust});
+  const admitted=simulation?registry:admitReviewedRegistry(registry,{...evidenceTrust,agents:policy.agents});
   const selection=selectAmeeExperts(request,admitted,{...policy,simulation});
   if(!isDeepStrictEqual(bundle.plan,selection.plan))fail('Context and expert plans differ');
   const report={version:'0.4.0',kind:'amee-worker-job-set',authority:'proposal-only',
