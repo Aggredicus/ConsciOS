@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {status} from '../../../scripts/conscios-control-plane.mjs';
 import {deliberate,prepareCognitiveJobs} from '../../../scripts/amee-cognitive-orchestration.mjs';
-import {handle,tools} from '../../../scripts/amee-cognitive-mcp.mjs';
+import {handle,tools,serializeReply,serveStdio} from '../../../scripts/amee-cognitive-mcp.mjs';
 import {loadAmeePolicy} from '../../../scripts/amee-router.mjs';
 const {sourceCommit}=status();
 const request={task:'Synthetic cross-role cognitive orchestration test',originRole:'Executive',paths:['cognition/executive/v0.mjs','cognition/counterfactual/v0.mjs'],skills:['general-engineering']};
@@ -69,4 +69,45 @@ const wire=requests.map(x=>JSON.stringify(x)).join('\n')+'\n'+'x'.repeat(256*102
 const replies=execFileSync(process.execPath,['scripts/amee-cognitive-mcp.mjs'],{input:wire,encoding:'utf8',timeout:30000,maxBuffer:1024*1024}).trim().split('\n').map(JSON.parse);
 assert.equal(replies.length,6);assert.equal(replies[0].result.protocolVersion,'2025-06-18');assert.equal(replies[1].result.tools.length,3);
 assert.equal(replies[4].error.code,-32600);assert.deepEqual(replies[5].result,{});
+// Independent review regressions: bound IDs, complete serialized frames (even
+// escaped payloads), and slow-reader backpressure on both success and errors.
+const longId='a'.repeat(260000);
+const invalidId=handle(rpc('tools/list',{},longId));
+assert.equal(invalidId.id,null);assert.equal(invalidId.error.code,-32600);
+assert.equal(handle(rpc('ping',{},'é'.repeat(64))).id,'é'.repeat(64));
+assert.equal(handle(rpc('ping',{},'é'.repeat(65))).error.code,-32600);
+const frameCap=256*1024;
+const escaped=serializeReply({jsonrpc:'2.0',id:1,result:{text:'"'.repeat(150000)}});
+assert.ok(Buffer.byteLength(escaped)<=frameCap);
+assert.equal(JSON.parse(escaped).error.code,-32000);
+const exactWire=serializeReply({jsonrpc:'2.0',id:1,result:'ok'});
+assert.ok(exactWire.endsWith('\n'));
+assert.equal(JSON.parse(exactWire).result,'ok');
+const boundedReplies=execFileSync(process.execPath,['scripts/amee-cognitive-mcp.mjs'],{
+ input:JSON.stringify(rpc('tools/list',{},longId))+'\n'+JSON.stringify(rpc('ping'))+'\n',
+ encoding:'utf8',timeout:30000,maxBuffer:frameCap
+}).trim().split('\n');
+assert.equal(boundedReplies.length,2);
+assert.ok(boundedReplies.every(x=>Buffer.byteLength(x+'\n')<=frameCap));
+assert.equal(JSON.parse(boundedReplies[0]).error.code,-32600);
+assert.deepEqual(JSON.parse(boundedReplies[1]).result,{});
+let pendingWrites=0,peakWrites=0;
+const slowReplies=[];
+const slowOutput={write(frame,callback){
+ pendingWrites++;peakWrites=Math.max(peakWrites,pendingWrites);
+ slowReplies.push(JSON.parse(frame));
+ assert.ok(Buffer.byteLength(frame)<=frameCap);
+ setImmediate(()=>{pendingWrites--;callback();});
+ return false;
+}};
+async function* slowInput(){
+ yield Buffer.from(JSON.stringify(rpc('ping',{},1))+'\n'+'x'.repeat(frameCap+1)+'\n'+JSON.stringify(rpc('ping',{},2))+'\n');
+ assert.equal(pendingWrites,0,'must await all output before pulling another chunk');
+ yield Buffer.from(JSON.stringify(rpc('ping',{},3))+'\n');
+}
+await serveStdio(slowInput(),slowOutput);
+assert.equal(peakWrites,1);assert.equal(pendingWrites,0);
+assert.equal(slowReplies.length,4);assert.equal(slowReplies[1].error.code,-32600);
+assert.deepEqual(slowReplies.filter(x=>!x.error).map(x=>x.id),[1,2,3]);
+console.log('MCP complete frame bounds and slow-reader response backpressure passed.');
 console.log('Cognitive orchestration: bounded feedback, mandatory ownership, direct routes, latched veto, cumulative consultation budget, scoped fixture selection and MCP stdio controls passed.');
