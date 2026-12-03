@@ -17,7 +17,7 @@ const MAX_READ_BYTES=512*1024;
 const MAX_WRITE_BYTES=1024*1024;
 
 function git(root,args,{soft=false,input=null}={}){
-  try{return execFileSync('git',['-c','core.fsmonitor=false',...args],{cwd:root,encoding:'utf8',input,env:{...process.env,GIT_OPTIONAL_LOCKS:'0'},timeout:15000,stdio:['pipe','pipe','pipe'],maxBuffer:8*1024*1024}).trim();}
+  try{return execFileSync('git',['--no-replace-objects','-c','core.fsmonitor=false',...args],{cwd:root,encoding:'utf8',input,env:{...process.env,GIT_OPTIONAL_LOCKS:'0'},timeout:15000,stdio:['pipe','pipe','pipe'],maxBuffer:8*1024*1024}).trim();}
   catch(error){if(soft)return'';throw new Error((error.stderr||error.message||String(error)).toString().trim());}
 }
 function loadLandscape(){
@@ -97,7 +97,7 @@ function readFileAt(data,args){
   if(git(root,['cat-file','-t',object])!=='blob')throw Error('repository path must resolve to a blob');
   const size=Number(git(root,['cat-file','-s',object]));
   if(!Number.isSafeInteger(size)||size<0||size>MAX_READ_BYTES)throw Error('file exceeds read cap');
-  const bytes=execFileSync('git',['cat-file','blob',object],{cwd:root,encoding:null,timeout:15000,maxBuffer:MAX_READ_BYTES+1024,env:{...process.env,GIT_OPTIONAL_LOCKS:'0'}});
+  const bytes=execFileSync('git',['--no-replace-objects','cat-file','blob',object],{cwd:root,encoding:null,timeout:15000,maxBuffer:MAX_READ_BYTES+1024,env:{...process.env,GIT_OPTIONAL_LOCKS:'0'}});
   if(bytes.length!==size)throw Error('blob size mismatch');
   let content=null;try{content=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);}catch{}
   return {repository:repo.id,ref,commit,file,content,contentBase64:bytes.toString('base64'),sha256:crypto.createHash('sha256').update(bytes).digest('hex'),bytes:size};
