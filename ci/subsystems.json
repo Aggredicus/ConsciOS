@@ -33,13 +33,15 @@
     "Guardian": [
       "observer/experiments/complete-loop/verify.mjs",
       "scripts/verify-conway-boundaries.mjs",
-      "observer/experiments/amee-context/verify.mjs"
+      "observer/experiments/amee-context/verify.mjs",
+      "observer/experiments/amee-workers/verify.mjs"
     ],
     "Executive": [
       "observer/experiments/agency-attribution/verify.mjs",
       "observer/experiments/complete-loop/verify.mjs",
       "observer/experiments/amee-routing/verify.mjs",
-      "observer/experiments/amee-context/verify.mjs"
+      "observer/experiments/amee-context/verify.mjs",
+      "observer/experiments/amee-workers/verify.mjs"
     ],
     "Expression": [
       "observer/experiments/live-theater/verify.mjs"
@@ -50,7 +52,8 @@
       "scripts/validate-development-artifacts.mjs",
       "observer/experiments/development-landscape/verify.mjs",
       "observer/experiments/amee-routing/verify.mjs",
-      "observer/experiments/amee-context/verify.mjs"
+      "observer/experiments/amee-context/verify.mjs",
+      "observer/experiments/amee-workers/verify.mjs"
     ],
     "ScientificAuditor": [
       "scripts/verify-conway-boundaries.mjs"
