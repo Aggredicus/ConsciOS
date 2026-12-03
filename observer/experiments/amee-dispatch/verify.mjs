@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {sha256} from '../../../scripts/amee-worker-jobs.mjs';
 import {verifyScopedJob,createJobDispatch,receiveJobDispatch,createResultDispatch,receiveResultDispatch,readDispatchEnvelope} from '../../../scripts/amee-dispatch.mjs';
+import {dispatchCLI} from '../../../scripts/amee-dispatch-cli.mjs';
 import {verifyModelApproval,validateModelEnvelope} from '../../../scripts/amee-local-worker.mjs';
 
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'amee-dispatch-test-'));
@@ -66,6 +67,17 @@ try{
   assert.throws(()=>validateModelEnvelope(job,{...modelEnvelope,telemetry:{...modelEnvelope.telemetry,totalTokens:101}},options),/accounting/);
   assert.throws(()=>validateModelEnvelope(job,{...modelEnvelope,telemetry:{...modelEnvelope.telemetry,modelSha256:'x'}},options),/identity/);
   assert.throws(()=>validateModelEnvelope(job,{...modelEnvelope,telemetry:{...modelEnvelope.telemetry,configurationSha256:'x'}},options),/identity/);
-  execFileSync('python3',['observer/experiments/amee-dispatch/verify-model.py'],{stdio:'inherit',timeout:10000});
+  const write=(name,value)=>{const f=path.join(root,name);fs.writeFileSync(f,JSON.stringify(value),{mode:0o600});return f};
+  const peerA=write('peer-a.json',{localId:'coordinator',peerId:'worker-one',encryptionKeyHex:encryptionKey.toString('hex'),
+    privateKeyPem:coordinator.private,peerPublicKeyPem:worker.public,replayDirectory:coordinatorReplay});
+  const peerB=write('peer-b.json',{localId:'worker-one',peerId:'coordinator',encryptionKeyHex:encryptionKey.toString('hex'),
+    privateKeyPem:worker.private,peerPublicKeyPem:coordinator.public,replayDirectory:workerReplay,allowedProfiles:receive.allowedProfiles});
+  const jobFile=write('job-input.json',job);
+  const dispatched=write('cli-ticket.json',dispatchCLI(['send-job',jobFile,peerA]));
+  const cliReceipt=write('cli-receipt.json',dispatchCLI(['receive-job',dispatched,peerB]));
+  const candidateFile=write('cli-candidate.json',validateModelEnvelope(job,modelEnvelope,options));
+  const returned=write('cli-result.json',dispatchCLI(['send-result',cliReceipt,candidateFile,peerB]));
+  assert.equal(dispatchCLI(['receive-result',returned,dispatched,jobFile,peerA]).status,'candidate-only');
+  execFileSync('python3',['-B','observer/experiments/amee-dispatch/verify-model.py'],{stdio:'inherit',timeout:10000});
   console.log('AMEE encrypted dispatch, peer authentication, durable replay rejection, model approval and telemetry controls passed.');
 }finally{fs.rmSync(root,{recursive:true,force:true})}
