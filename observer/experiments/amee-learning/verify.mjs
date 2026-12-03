@@ -95,3 +95,6 @@ assert.equal(compareRuns(d,runs.slice(1)).missingRuns.length,1);
 assert.throws(()=>compareRuns(d,[runs[0],runs[0]]),/Duplicate/);
 assert.throws(()=>compareRuns(d,[{...runs[0],status:'timeout'}]),/Inconsistent/);
 console.log('AMEE signed task ledger, checkpoint integrity, complete cohort evidence, adaptive feedback and matched comparison controls passed.');
+
+// Full-loop rehearsal executes only known synthetic fixture functions.
+await import('./full-loop.mjs');
