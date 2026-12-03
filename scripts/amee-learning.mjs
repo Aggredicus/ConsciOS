@@ -6,7 +6,6 @@ import {verifyScopedJob} from './amee-dispatch.mjs';
 import {sha256,evidencePayload,admitReviewedRegistry} from './amee-worker-jobs.mjs';
 import {validateExpertRegistry,wilsonLower} from './amee-experts.mjs';
 import {prepareAcceptance} from './amee-acceptance.mjs';
-import {loadAmeePolicy} from './amee-router.mjs';
 
 const fail=m=>{throw new Error(m)};
 const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
@@ -146,7 +145,9 @@ export function aggregateLedger(ledger,protocol,profiles,options){
   return {mode:ledger.mode,protocolSha256:hash(protocol),ledgerHead:verified.head,cells,admissionAuthorized:false};
 }
 // Separate human reviewer signs the resulting aggregate; no auto-admission.
-export function writeReviewedAggregate(aggregate,{directory,reviewerId,privateKey,profiles,agents,trustAnchors}){
+export function writeReviewedAggregate(ledger,protocol,{directory,reviewerId,privateKey,profiles,agents,trustAnchors,ledgerOptions}){
+  if(ledgerOptions?.mode!=='reviewed'||!digest(ledgerOptions.expectedHead))fail('Reviewed ledger checkpoint required');
+  const aggregate=aggregateLedger(ledger,protocol,profiles,ledgerOptions);
   if(aggregate.mode!=='reviewed'||!digest(aggregate.ledgerHead)||!id(reviewerId)||!Object.hasOwn(trustAnchors,reviewerId)||
     aggregate.cells.some(c=>!c.complete))fail('Complete reviewed aggregate required');
   const registry={version:1,profiles,evidence:aggregate.cells.map(c=>c.evidence)};
