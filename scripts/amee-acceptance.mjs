@@ -97,14 +97,18 @@ function outcome(raw,expected){
 }
 function evaluate(prepared,execute,mode){
   const {job,suite}=prepared,results=[];
+  let halted=false;
+  // Preflight every payload before executing any candidate code.
+  for(const c of suite.cases)for(const files of [prepared.baseline,prepared.proposed])caseInput(prepared,files,c.input);
   // No retry or selective omission of failed trials. A container failure is
   // inconclusive (not a pass and not proof of a candidate defect).
   for(const c of suite.cases){
     const entry={id:c.id};
     for(const [label,files] of [['baseline',prepared.baseline],['candidate',prepared.proposed]]){
+      if(halted){entry[label]={status:'inconclusive',reason:'not-run-after-runner-failure',outputSha256:null};continue}
       const payload=caseInput(prepared,files,c.input);
       try{entry[label]=outcome(execute(payload),c.expected)}
-      catch{entry[label]={status:'inconclusive',reason:'runner-failure',outputSha256:null}}
+      catch{halted=true;entry[label]={status:'inconclusive',reason:'runner-failure',outputSha256:null}}
     }
     results.push(entry);
   }
