@@ -5,6 +5,7 @@ import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {prepareAmeeContexts} from './amee-context.mjs';
 
+// AMEE v0.2-v0.7 trust contracts use SHA-1; reject other formats explicitly.
 const sha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x);
 const digest=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
 const text=(x,max=512)=>typeof x==='string'&&x.trim().length>0&&x.length<=max;
@@ -26,9 +27,12 @@ export function plan(input,{root=process.cwd()}={}){
   if(request.integrationOwners!==undefined&&(!exact(request.integrationOwners,request.paths)||!Object.values(request.integrationOwners).every(x=>text(x,64))))throw Error('Invalid integration owners');
   const before=status(root);
   if(before.sourceCommit!==input.sourceCommit)throw Error('Source commit mismatch');
+  if(before.dirty)throw Error('Clean trusted checkout required for planning');
   // The existing context builder verifies policy and scoped source bytes against HEAD.
   const bundle=prepareAmeeContexts(request,{root});
-  if(bundle.sourceCommit!==input.sourceCommit||status(root).sourceCommit!==input.sourceCommit)throw Error('Source commit changed');
+  const after=status(root);
+  if(bundle.sourceCommit!==input.sourceCommit||after.sourceCommit!==input.sourceCommit)throw Error('Source commit changed');
+  if(after.dirty)throw Error('Checkout became dirty during planning');
   return {version:'0.11.0',kind:'conscios-control-plan',authority:'proposal-only',sourceCommit:bundle.sourceCommit,policyHashes:bundle.policyHashes,plan:bundle.plan,contexts:bundle.contexts.map(x=>({role:x.role,assignedPaths:x.assignedPaths,contextId:x.manifest.id,fileCount:x.manifest.files.length})),permissions:noAuthority(),humanMergeRequired:true,independentReviewRequired:true};
 }
 const conditions=['A','B','C','D','E'];
@@ -52,14 +56,15 @@ export function compare(input){
     const pairs=taskIds.map(id=>[rows.get(JSON.stringify([id,'A'])),rows.get(JSON.stringify([id,condition]))]);
     if(pairs.some(p=>!p[0]||!p[1]))throw Error('Missing pair');
     const pass=x=>x.outcome==='pass'&&!x.securityRegression;
-    const stats={condition,pairs:pairs.length,baselinePassed:pairs.filter(p=>pass(p[0])).length,candidatePassed:pairs.filter(p=>pass(p[1])).length,improvements:pairs.filter(p=>!pass(p[0])&&pass(p[1])).length,regressions:pairs.filter(p=>pass(p[0])&&!pass(p[1])).length,candidateSecurityRegressions:pairs.filter(p=>p[1].securityRegression).length,blockedPairs:pairs.filter(p=>p.some(r=>r.outcome==='blocked')).length};
+    const completed=pairs.filter(p=>p.every(r=>r.outcome!=='blocked'));
+    const stats={condition,pairs:pairs.length,completedPairs:completed.length,baselinePassed:completed.filter(p=>pass(p[0])).length,candidatePassed:completed.filter(p=>pass(p[1])).length,improvements:completed.filter(p=>!pass(p[0])&&pass(p[1])).length,regressions:completed.filter(p=>pass(p[0])&&!pass(p[1])).length,candidateSecurityRegressions:pairs.filter(p=>p[1].securityRegression).length,baselineSecurityRegressions:pairs.filter(p=>p[0].securityRegression).length,blockedPairs:pairs.length-completed.length};
     for(const k of ['elapsedMs','tokens','humanInterventions']){
-      const measured=pairs.filter(p=>p.every(r=>r[k]!==null));
+      const measured=completed.filter(p=>p.every(r=>r[k]!==null));
       stats[k]={pairedCount:measured.length,meanDelta:measured.length?measured.reduce((n,p)=>n+p[1][k]-p[0][k],0)/measured.length:null};
     }
     return stats;
   });
-  return {version:'0.11.0',kind:'conscios-control-comparison',suiteId:input.suite.id,sourceCommit:input.suite.sourceCommit,inputSha256:hash(input),evidenceKind:input.observations[0].kind,independentVerification:false,comparisons:paired,permissions:noAuthority(),humanMergeRequired:true};
+  return {version:'0.11.0',kind:'conscios-control-comparison',suiteId:input.suite.id,sourceCommit:input.suite.sourceCommit,inputSha256:hash(input),evidenceKind:input.observations[0].kind,independentVerification:false,evidenceAdmission:'not-supported',comparisons:paired,permissions:noAuthority(),humanMergeRequired:true};
 }
 export function invoke(operation,input,{root=process.cwd()}={}){
   if(operation==='status'){if(!exact(input,[]))throw Error('Status accepts an empty object');return status(root);}
