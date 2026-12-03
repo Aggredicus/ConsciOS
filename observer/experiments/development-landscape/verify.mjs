@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
+import {collectHistories} from '../../../scripts/development-landscape-github.mjs';
+import {collectStructure} from '../../../scripts/development-landscape-structure.mjs';
 
 const ROOT=path.resolve(new URL('../../..',import.meta.url).pathname);
 const run=(file,args=[],options={})=>execFileSync(process.execPath,[file,...args],{cwd:ROOT,encoding:'utf8',stdio:['ignore','pipe','pipe'],env:{...process.env,...(options.env||{})}}).trim();
@@ -127,4 +129,58 @@ try{
 
 const containment=JSON.parse(run('scripts/verify-development-landscape-v02.mjs'));
 assert.equal(containment.ok,true);
-console.log(JSON.stringify({ok:true,landscape,quality,mcp,gitMcp,temporalGit:true,containment}));
+// Offline API fixtures exercise pinned refs, duplicate ancestry, truncation,
+ // bounded structural evidence and no symlink traversal. Existing checks above remain.
+const shaA='a'.repeat(40),shaB='b'.repeat(40),shaC='c'.repeat(40),treeSha='d'.repeat(40),blobA='e'.repeat(40),blobB='f'.repeat(40);
+const requested=[];
+const mock={get:async url=>{
+  requested.push(url);
+  if(url.includes('/branches?'))return [{name:'main',commit:{sha:shaA}},{name:'feature',commit:{sha:shaB}}];
+  if(url.includes('/commits?sha='+shaA))return [{sha:shaA},{sha:shaC}];
+  if(url.includes('/commits?sha='+shaB))return [{sha:shaB},{sha:shaC}];
+  throw Error('unexpected request '+url);
+}};
+const input=[{full_name:'fixture/project',default_branch:'main'}];
+const h=await collectHistories(mock,input,10,1,10,true);
+assert.equal(h[0].loaded.length,3);
+assert.equal(h[0].complete,true);
+assert.equal(new Set(h[0].loaded.map(x=>x.sha)).size,3);
+assert.ok(requested.some(x=>x.includes('sha='+shaA)));
+assert.ok(requested.some(x=>x.includes('sha='+shaB)));
+const capped=await collectHistories(mock,input,1,1,10,true);
+assert.equal(capped[0].loaded.length,1);
+assert.equal(capped[0].complete,false);
+const missing=await collectHistories({get:async url=>{if(url.includes('/branches?'))return [];throw Error('unavailable');}},input,10,1,10,true);
+assert.equal(missing[0].complete,false);
+const sourceA="import { b } from './b.js'; export function a(){return b}";
+const sourceB="export const b=1;";
+const blobRequests=[];
+const treeMock={get:async url=>{
+ if(url.endsWith('/git/commits/'+shaA))return {sha:shaA,tree:{sha:treeSha}};
+ if(url.endsWith('/git/trees/'+treeSha+'?recursive=1'))return {sha:treeSha,truncated:false,tree:[
+  {path:'src',type:'tree',mode:'040000',sha:shaC},
+  {path:'src/a.js',type:'blob',mode:'100644',sha:blobA,size:Buffer.byteLength(sourceA)},
+  {path:'src/b.js',type:'blob',mode:'100644',sha:blobB,size:Buffer.byteLength(sourceB)},
+  {path:'src/link.js',type:'blob',mode:'120000',sha:shaB,size:10}
+ ]};
+ const key=url.split('/').at(-1);blobRequests.push(key);
+ if(key!==blobA&&key!==blobB)throw Error('unexpected blob');
+ const data=key===blobA?sourceA:sourceB;
+ return {sha:key,size:Buffer.byteLength(data),encoding:'base64',content:Buffer.from(data).toString('base64')};
+}};
+const structure=await collectStructure(treeMock,'fixture/project','repository:self',shaA,{entryCap:10,scanCap:2});
+assert.equal(structure.meta.treeComplete,true);
+assert.equal(structure.meta.scanSucceeded,2);
+assert.deepEqual(blobRequests,[blobA,blobB]);
+assert.ok(structure.nodes.some(n=>n.type==='Symlink'));
+assert.ok(structure.nodes.some(n=>n.type==='Symbol'&&n.label==='a'));
+assert.ok(structure.edges.some(e=>e.type==='IMPORTS'&&e.confidence===.6));
+assert.equal(new Set(structure.nodes.map(n=>n.id)).size,structure.nodes.length);
+const allIds=new Set(['repository:self',...structure.nodes.map(n=>n.id)]);
+assert.ok(structure.edges.every(e=>allIds.has(e.source)&&allIds.has(e.target)));
+assert.ok(!JSON.stringify(structure).includes(sourceA));
+const bounded=await collectStructure(treeMock,'fixture/project','repository:self',shaA,{entryCap:1,scanCap:0});
+assert.equal(bounded.meta.includedEntries,1);
+assert.equal(bounded.meta.treeComplete,false);
+assert.equal(bounded.meta.scanAttempted,0);
+console.log(JSON.stringify({ok:true,landscape,quality,mcp,gitMcp,temporalGit:true,containment,pinnedHistory:true,structuralFixture:true}));
