@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {status} from '../../../scripts/conscios-control-plane.mjs';
+import {sha256,evidencePayload} from '../../../scripts/amee-worker-jobs.mjs';
+import {prepareLocalBatch,preflightBatch,runLocalBatch,readOperatorBytes} from '../../../scripts/amee-cognitive-local-batch.mjs';
+
+const {sourceCommit}=status();
+const roles=['Counterfactual','Executive'];
+const input={sourceCommit,request:{task:'Synthetic local batch preflight',originRole:'Executive',paths:['cognition/executive/v0.mjs','cognition/counterfactual/v0.mjs'],skills:['general-engineering']},frames:[[]],capacity:1,consultationBudget:0};
+const selection={benchmarkSuite:'local-batch-fixture',budget:{memoryMiB:256,tokens:1000,milliseconds:10000}};
+const profiles=roles.map(role=>({id:'fixture-'+role,role,providerId:'fixture',modelId:'fixture-model',modelRevision:'sha256:'+'b'.repeat(64),configurationRevision:'fixture-cfg',execution:'local',skills:['general-engineering'],estimate:{memoryMiB:128,tokens:100,milliseconds:1000}}));
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'amee-batch-test-'));
+try{
+ const {privateKey,publicKey}=crypto.generateKeyPairSync('ed25519');
+ const evidence=profiles.map(p=>{
+  const artifact={version:1,profileId:p.id,role:p.role,providerId:p.providerId,modelId:p.modelId,modelRevision:p.modelRevision,configurationRevision:p.configurationRevision,skill:'general-engineering',suite:selection.benchmarkSuite,sourceCommit,trials:Array.from({length:5},(_,i)=>({id:'trial-'+i,passed:true}))};
+  const bytes=Buffer.from(JSON.stringify(artifact));
+  const id='E-'+p.role;
+  fs.writeFileSync(path.join(dir,id+'.json'),bytes,{mode:0o600});
+  const {version,trials,...identity}=artifact;
+  return {...identity,id,artifactSha256:sha256(bytes),trials:5,passed:5,kind:'reviewed'};
+ });
+ // Synthetic keys and artifacts test verification; not real expert measurements.
+ const registry={version:1,profiles,evidence};
+ const evidenceTrust={trustAnchors:{fixture:publicKey.export({type:'spki',format:'pem'})},artifactRoot:dir,attestations:evidence.map(e=>({evidenceId:e.id,reviewerId:'fixture',signature:crypto.sign(null,evidencePayload(e),privateKey).toString('base64'),artifactPath:e.id+'.json'}))};
+ const config={input,selection,registry,evidenceTrust};
+ const prepared=prepareLocalBatch(config);
+ assert.deepEqual(prepared.jobSet.jobs.map(j=>j.role).sort(),roles);
+ assert.ok(prepared.jobSet.jobs.every(j=>j.mode==='reviewed-proposal'));
+ assert.throws(()=>prepareLocalBatch({...config,simulation:true}),/Invalid operator/);
+ assert.throws(()=>prepareLocalBatch({...config,evidenceTrust:{...evidenceTrust,trustAnchors:{}}}),/trusted attestation/);
+ if(process.platform==='linux'){
+  const smokeTestFile=path.join(dir,'smoke.txt'),bytes=Buffer.from('Synthetic isolation evidence; not a real smoke test');
+  fs.writeFileSync(smokeTestFile,bytes,{mode:0o600});
+  assert.deepEqual(readOperatorBytes(smokeTestFile),bytes);
+  const execution={dockerBinary:path.join(dir,'nonexistent-docker'),socketPath:path.join(dir,'nonexistent-socket'),approvals:prepared.jobSet.jobs.map(j=>({approval:{jobId:j.jobId,imageId:'sha256:'+'c'.repeat(64),configurationSha256:'d'.repeat(64),isolationSmokeTestSha256:sha256(bytes),allowProposalInference:true},smokeTestFile}))};
+  const work=preflightBatch(prepared,execution);
+  assert.equal(work.length,2);
+  assert.deepEqual(work.map(x=>x.job.jobId),prepared.jobSet.jobs.map(j=>j.jobId));
+  assert.throws(()=>preflightBatch(prepared,{...execution,approvals:execution.approvals.slice(1)}),/approval per job/);
+  assert.throws(()=>preflightBatch(prepared,{...execution,approvals:[execution.approvals[0],execution.approvals[0]]}),/Duplicate/);
+  const bad={...execution,approvals:execution.approvals.map((a,i)=>i? a:{...a,approval:{...a.approval,allowProposalInference:false}})};
+  assert.throws(()=>runLocalBatch(config,bad),/operator model approval/);
+  assert.throws(()=>preflightBatch({...prepared,deliberation:{...prepared.deliberation,mandatoryRoles:['Executive']}},execution),/Incomplete mandatory/);
+  const symlink=path.join(dir,'symlink');fs.symlinkSync(smokeTestFile,symlink);
+  assert.throws(()=>readOperatorBytes(symlink));
+  fs.chmodSync(smokeTestFile,0o644);assert.throws(()=>readOperatorBytes(smokeTestFile),/Invalid private/);fs.chmodSync(smokeTestFile,0o600);
+  fs.appendFileSync(smokeTestFile,'tampered');assert.throws(()=>preflightBatch(prepared,execution),/digest mismatch/);
+  fs.writeFileSync(smokeTestFile,bytes,{mode:0o600});
+  // Nonexistent Docker/socket: no actual model/container is executed.
+  const halted=runLocalBatch(config,execution);
+  assert.equal(halted.status,'halted');assert.equal(halted.completed,0);
+  assert.equal(halted.planned,2);assert.equal(halted.independentAcceptance,'not-run');
+  assert.equal(halted.mergeAuthorized,false);assert.equal(halted.benchmarkAdmission,false);
+ }
+ console.log('Local cognitive batch: signed synthetic evidence, mandatory team, exact approvals, private artifact checks and fail-closed unavailable worker passed.');
+}finally{fs.rmSync(dir,{recursive:true,force:true});}
