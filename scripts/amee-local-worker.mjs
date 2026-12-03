@@ -49,7 +49,7 @@ export function runLocalFixture(job,options={}){
 }
 
 function runContainer(job,{dockerBinary,socketPath,imageId}={}){
-  if(process.platform!=='linux')fail('Rootless Docker fixture runner requires Linux');
+  if(process.platform!=='linux')fail('Rootless Docker worker runner requires Linux');
   if(typeof dockerBinary!=='string'||!path.isAbsolute(dockerBinary)||
      !fs.statSync(dockerBinary).isFile())fail('Explicit trusted Docker binary required');
   if(typeof socketPath!=='string'||!path.isAbsolute(socketPath)||
@@ -126,6 +126,19 @@ export function runLocalModel(job,options={}){
   const envelope=JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(raw));
   return {...validateModelEnvelope(job,envelope,options),execution:{kind:'rootless-container-model-proposal',imageId,
     durationMs,tokensMeasuredBy:'trusted-image-backend',acceptanceTestsRun:false}};
+}
+
+// Low-level trusted coordinator primitive; acceptance policy and signed suite
+// verification are performed by amee-acceptance.mjs before invocation.
+// This is not an exposed remote service or a shell command interface.
+export function runLocalAcceptanceCase(payload,options={}){
+  if(!exact(payload,['version','targetPath','exportName','files','input','limits'])||
+    payload.version!==1||typeof payload.targetPath!=='string'||!payload.targetPath.endsWith('.mjs')||
+    typeof payload.exportName!=='string'||!/^[A-Za-z_$][A-Za-z0-9_$]{0,127}$/.test(payload.exportName)||
+    !Array.isArray(payload.files)||!exact(payload.limits,['memoryMiB','milliseconds'])||
+    !integer(payload.limits.memoryMiB,32,8192)||!integer(payload.limits.milliseconds,1,30000)||
+    Buffer.byteLength(JSON.stringify(payload))>maxInput)fail('Invalid acceptance case payload');
+  return runContainer(payload,options).raw;
 }
 
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
