@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {signProtocol,signTrial,emptyLedger,appendTrial,verifyLedger,aggregateLedger,writeReviewedAggregate} from '../../../scripts/amee-learning.mjs';
+import {profileFingerprint,signProtocol,signTrial,emptyLedger,appendTrial,verifyLedger,aggregateLedger,writeReviewedAggregate} from '../../../scripts/amee-learning.mjs';
 import {makeSchedule,compareRuns,metrics,conditions} from '../../../scripts/amee-comparison.mjs';
 import {loadAmeePolicy} from '../../../scripts/amee-router.mjs';
 import {selectAmeeExperts} from '../../../scripts/amee-experts.mjs';
@@ -15,12 +15,14 @@ const protocol={version:1,suiteId:'engineering-v1',sourceCommit:'a'.repeat(40),s
   taskIds:['t1','t2','t3','t4','t5'],profileIds:['expert-a','expert-b']};
 const profiles=protocol.profileIds.map(id=>({id,role:'SelfModel',providerId:'fixture',modelId:id,modelRevision:'r1',configurationRevision:'c1',
   execution:'local',skills:[protocol.skill],estimate:{memoryMiB:128,tokens:100,milliseconds:1000}}));
+protocol.taskFingerprints=Object.fromEntries(protocol.taskIds.map(t=>[t,sha256('task:'+t)]));
+protocol.profileFingerprints=Object.fromEntries(profiles.map(p=>[p.id,profileFingerprint(p)]));
 const options={mode:'fixture',protocolAttestation:signProtocol(protocol,'protocol',protocolReviewer.private),
   protocolTrust:{protocol:protocolReviewer.public},trialTrust:{observer:reviewer.public}};
 let ledger=emptyLedger(protocol,'fixture');
 function trial(profile,taskId,outcome,mode='fixture'){
   const {id:profileId,role,providerId,modelId,modelRevision,configurationRevision}=profile;
-  return {version:1,protocolSha256:ledger.protocolSha256,taskId,mode,sourceCommit:protocol.sourceCommit,
+  return {version:1,protocolSha256:ledger.protocolSha256,taskId,taskFingerprint:protocol.taskFingerprints[taskId],mode,sourceCommit:protocol.sourceCommit,
     expert:{profileId,role,providerId,modelId,modelRevision,configurationRevision},skill:protocol.skill,suite:protocol.suiteId,
     jobId:'JOB-'+sha256(profileId+':'+taskId),acceptanceSha256:sha256('report:'+profileId+taskId),
     candidateSha256:sha256('candidate:'+profileId+taskId),suiteSha256:sha256('suite:'+profileId+taskId),outcome};
@@ -51,7 +53,7 @@ assert.equal(selectAmeeExperts(request,registry,policy).selectionStatus,'blocked
 assert.throws(()=>aggregateLedger(ledger,protocol,[{...profiles[0],modelRevision:'changed'},profiles[1]],options),/revision/);
 const changed=structuredClone(ledger);changed.entries[0].trial.outcome='failed';
 assert.throws(()=>verifyLedger(changed,protocol,options),/signature/);
-assert.throws(()=>verifyLedger(ledger,{...protocol,taskIds:[...protocol.taskIds,'extra']},options),/signature/);
+assert.throws(()=>verifyLedger(ledger,{...protocol,skill:'changed'},options),/signature/);
 let interrupted=emptyLedger(protocol,'fixture');
 interrupted=add(interrupted,trial(profiles[0],'t1','inconclusive'));
 assert.equal(aggregateLedger(interrupted,protocol,profiles,options).cells[0].excluded.length,1);
