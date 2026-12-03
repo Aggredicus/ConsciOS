@@ -17,7 +17,7 @@ const profiles=[
   profile('meta-remote','Metacognition',100,'remote'),
   profile('wrong-role','Memory',100)
 ];
-const evidence=profiles.map((p,i)=>({id:'E-'+p.id,profileId:p.id,role:p.role,modelRevision:p.modelRevision,
+const evidence=profiles.map((p,i)=>({id:'E-'+p.id,profileId:p.id,role:p.role,providerId:p.providerId,modelId:p.modelId,modelRevision:p.modelRevision,
   configurationRevision:p.configurationRevision,skill,suite,sourceCommit:'a'.repeat(40),artifactSha256:'b'.repeat(64),
   trials:100,passed:[100,55,85,75,100,100][i],kind:'fixture'}));
 const registry={version:1,profiles,evidence};
@@ -50,6 +50,8 @@ assert.throws(()=>select({...request,selection:{...request.selection,budget:{mem
 assert.throws(()=>validateExpertRegistry({...registry,profiles:[...profiles,profiles[0]]},policy.agents),/duplicate/);
 assert.throws(()=>validateExpertRegistry({...registry,evidence:[...evidence,{...evidence[0],id:'duplicate-cell'}]},policy.agents),/Duplicate benchmark summary/);
 assert.throws(()=>validateExpertRegistry({...registry,evidence:[{...evidence[0],modelRevision:'wrong'}]},policy.agents),/identity/);
+assert.throws(()=>validateExpertRegistry({...registry,evidence:[{...evidence[0],providerId:'wrong'}]},policy.agents),/identity/);
+assert.throws(()=>validateExpertRegistry({...registry,evidence:[{...evidence[0],modelId:'wrong'}]},policy.agents),/identity/);
 assert.throws(()=>validateExpertRegistry({...registry,evidence:[{...evidence[0],configurationRevision:'wrong'}]},policy.agents),/identity/);
 assert.throws(()=>validateExpertRegistry({...registry,evidence:[{...evidence[0],role:'Memory'}]},policy.agents),/identity/);
 assert.throws(()=>validateExpertRegistry({...registry,evidence:[{...evidence[0],passed:101}]},policy.agents),/benchmark/);
