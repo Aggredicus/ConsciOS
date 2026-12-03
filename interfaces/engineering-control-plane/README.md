@@ -29,3 +29,11 @@ Freeze task IDs, source commit, task prompts, hidden acceptance suites, model/co
 ## Trust and rollout
 
 No network listener, remote MCP binding, automatic merge, model execution, worker dispatch or permission escalation is provided. The plugin uses existing authorized GitHub and private Page connectors in chat; the CLI operates only in a trusted local checkout. Real MCP connectivity needs separate operator-approved authentication, bounded tools, isolation review and deployment. Human merge approval remains mandatory; CI is not independent acceptance.
+
+## Review hardening
+
+Formal planning now requires a clean trusted checkout before and after context preparation. This detects ordinary tracked and untracked changes; it does not attest the Node runtime, ignored executable files, Git configuration or concurrent adversaries. Use a fresh isolated checkout of reviewed code. The sourceCommit contract is deliberately SHA-1 only, matching the existing AMEE v0.2–v0.7 trust contracts. SHA-256 repositories are not supported until the underlying protocols are migrated.
+
+Machine-readable request/response definitions: schemas/engineering-control-plane.schema.json (JSON Schema 2020-12). The CLI additionally enforces cross-record pairing, ownership and exact checkout provenance. Blocked conditions are excluded from completed-pair success counts, improvement/regression counts and paired resource deltas. Security regressions remain visible even in blocked pairs. Report the completed-pair denominator and blocked count; do not interpret zero completed pairs as zero risk.
+
+Benchmark admission is explicitly not supported by this control plane. Independently signed acceptance and exact artifact binding must occur through a separately reviewed evidence-admission process before a result can affect competency ranking. A reviewer must verify the preregistered protocol, model/configuration identity, source commit, candidate artifact and independently authored acceptance suite against trusted keys; a caller-provided digest alone never suffices. The descriptive compare operation continues to return independentVerification:false and benchmarkAdmission:false, including for reported observations. No signatures or independent review are implied by fixture checks.
