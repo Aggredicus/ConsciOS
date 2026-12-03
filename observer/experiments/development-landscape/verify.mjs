@@ -86,11 +86,14 @@ try{
   },null,2));
 
   const base=['--landscape',artifact,'--repository','repository:self'];
-  const status=JSON.parse(run('scripts/development-landscape-git.mjs',['status',...base]));
+  const readEnv={CONSCIOS_DEVELOPMENT_READ_ROOTS:JSON.stringify([repo])};
+  assert.throws(()=>run('scripts/development-landscape-git.mjs',['status',...base],{env:{CONSCIOS_DEVELOPMENT_READ_ROOTS:'[]'}}),/allowlist/);
+  const status=JSON.parse(run('scripts/development-landscape-git.mjs',['status',...base],{env:readEnv}));
   assert.equal(status.branch,'main');assert.equal(status.writeEnabled,false);assert.equal(status.protectedBranch,true);
 
-  const read=JSON.parse(run('scripts/development-landscape-git.mjs',['read-file',...base,'--profile','observer','--ref','HEAD','--file','a.txt']));
+  const read=JSON.parse(run('scripts/development-landscape-git.mjs',['read-file',...base,'--profile','observer','--ref','HEAD','--file','a.txt'],{env:readEnv}));
   assert.match(read.content,/alpha/);
+  assert.equal(read.content,'alpha\n');assert.equal(read.commit,first);assert.equal(Buffer.from(read.contentBase64,'base64').toString(),'alpha\n');assert.equal(read.bytes,6);assert.equal(read.sha256, (await import('node:crypto')).createHash('sha256').update('alpha\n').digest('hex'));
 
   // v0.2 containment replaces legacy successful mutation with fail-closed behavior.
   // Keep the real repository fixture and verify denial plus unchanged Git state.
@@ -118,7 +121,7 @@ try{
     assert.equal(git(repo,['status','--porcelain']),staged);
     assert.equal(fs.existsSync(path.join(repo,'b.txt')),false);
     assert.equal(fs.existsSync(path.join(repo,'.runtime','worktrees','past-a')),false);
-    const after=JSON.parse(run('scripts/development-landscape-git.mjs',['status',...base],{env}));
+    const after=JSON.parse(run('scripts/development-landscape-git.mjs',['status',...base],{env:{...env,...readEnv}}));
     assert.equal(after.writeEnabled,false);
     assert.equal(after.branch,'fixture/local');
   }
@@ -183,4 +186,25 @@ const bounded=await collectStructure(treeMock,'fixture/project','repository:self
 assert.equal(bounded.meta.includedEntries,1);
 assert.equal(bounded.meta.treeComplete,false);
 assert.equal(bounded.meta.scanAttempted,0);
-console.log(JSON.stringify({ok:true,landscape,quality,mcp,gitMcp,temporalGit:true,containment,pinnedHistory:true,structuralFixture:true}));
+const {evidenceDigest,checkEvidence,privateDestination,writeArtifact,RequestBudget}=await import('../../../scripts/development-landscape-integrity.mjs');
+const a={nodes:[{id:'x',properties:{value:1}}],edges:[{source:'x',confidence:.5}],source:{scope:'fixture'}};
+a.evidenceSha256=evidenceDigest(a);
+assert.equal(checkEvidence(a),true);
+assert.equal(checkEvidence({...a,nodes:[{id:'x',properties:{value:2}}]}),false);
+assert.equal(checkEvidence({...a,edges:[{source:'x',confidence:.6}]}),false);
+assert.equal(checkEvidence({...a,source:{scope:'other'}}),false);
+assert.equal(evidenceDigest({b:1,a:2}),evidenceDigest({a:2,b:1}));
+let clock=0;const budget=new RequestBudget(2,100,()=>clock);
+assert.equal(budget.take(),100);clock=25;assert.equal(budget.take(),75);assert.throws(()=>budget.take(),/budget exhausted/);
+const elapsed=new RequestBudget(10,10,()=>clock);clock+=11;assert.throws(()=>elapsed.take(),/budget exhausted/);
+if(process.platform!=='win32'){
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'landscape-private-'));try{
+  const privateOut=path.join(dir,'private.json');
+  writeArtifact(privateOut,a,{privateOutput:true,cwd:ROOT});
+  assert.equal(fs.statSync(privateOut).mode&0o777,0o600);assert.equal(checkEvidence(JSON.parse(fs.readFileSync(privateOut))),true);
+  assert.throws(()=>writeArtifact(privateOut,a,{privateOutput:true,cwd:ROOT}),/new file/);
+  fs.chmodSync(dir,0o755);assert.throws(()=>privateDestination(path.join(dir,'unsafe.json'),{cwd:ROOT}),/owner-only/);
+  fs.chmodSync(dir,0o700);assert.throws(()=>privateDestination(path.join(ROOT,'unsafe.json'),{cwd:ROOT}));
+ }finally{fs.rmSync(dir,{recursive:true,force:true});}
+}
+console.log(JSON.stringify({ok:true,landscape,quality,mcp,gitMcp,temporalGit:true,containment,pinnedHistory:true,structuralFixture:true,reviewHardening:true}));
