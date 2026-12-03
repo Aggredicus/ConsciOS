@@ -5,6 +5,7 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {collectStructure} from './development-landscape-structure.mjs';
+import {evidenceDigest,privateDestination,writeArtifact,RequestBudget} from './development-landscape-integrity.mjs';
 
 const KIND='conscios-development-landscape';
 const argv=process.argv.slice(2);
@@ -13,7 +14,7 @@ const num=(name,fallback,max=100000)=>{const raw=arg(name,String(fallback)),n=Nu
 const hash=value=>crypto.createHash('sha256').update(typeof value==='string'?value:JSON.stringify(value)).digest('hex');
 const slug=value=>String(value).replace(/[^\w.:@/+~-]+/g,'-');
 const edgeKey=e=>`${e.source}|${e.type}|${e.target}`;
-const write=(file,value)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,JSON.stringify(value,null,2)+'\n');};
+
 const now=()=>new Date().toISOString();
 
 function inferSelfRepo(){
@@ -41,16 +42,15 @@ function profiles(){
 }
 
 class GitHub {
-  constructor(token){this.token=token||null;this.requests=0;}
+  constructor(token,budget){this.token=token||null;this.budget=budget;this.requests=0;}
   async get(url,{allowEmpty=false}={}){
     const headers={Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','User-Agent':'ConsciOS-Development-Landscape'};
     if(this.token)headers.Authorization=`Bearer ${this.token}`;
-    const response=await fetch(url,{headers,signal:AbortSignal.timeout(30000)});
-    this.requests++;
+    const timeout=this.budget.take();this.requests++;
+    const response=await fetch(url,{headers,redirect:'error',signal:AbortSignal.timeout(timeout)});
     if(allowEmpty&&response.status===409)return [];
     if(!response.ok){
-      const body=(await response.text()).slice(0,500);
-      throw new Error(`GitHub HTTP ${response.status} for ${url}: ${body}`);
+      throw new Error(`GitHub HTTP ${response.status}`);
     }
     return response.json();
   }
@@ -169,10 +169,12 @@ async function build(){
   const chunk=Math.max(1,Math.min(100,num('--round-robin-chunk',25)));
   const maxBranches=Math.max(1,Math.min(1000,num('--max-branches-per-repo',300)));
   const output=path.resolve(arg('--out','artifacts/development-landscape/current.json'));
-  const gh=new GitHub(token);
+  const budget=new RequestBudget(num('--request-cap',2000),num('--elapsed-ms',300000,3600000));
+  const gh=new GitHub(token,budget);
   // Private metadata requires explicit operator opt-in and a separate output path.
   const includePrivate=argv.includes('--include-private');
   if(includePrivate&&(!token||!arg('--out')))throw new Error('--include-private requires an authenticated token and explicit --out');
+  if(includePrivate)privateDestination(output);
   const discovered=await listOwnedRepos(gh,owner);
   const repos=discovered.filter(r=>r.private===false||includePrivate);
   if(!repos.length)throw new Error(`No repositories found for GitHub owner ${owner}`);
@@ -298,7 +300,10 @@ async function build(){
       structuralScans:scanBudget-scansLeft,
       structuralComplete:structural&&repoRows.every(r=>r.structure?.treeComplete===true),
       allocationPolicy:`round-robin-${chunk}`,
-      apiRequests:gh.requests
+      apiRequests:gh.requests,
+      requestCap:budget.maxRequests,
+      elapsedBudgetMs:budget.maxMs,
+      budgetExhausted:budget.exhausted
     },
     capabilityProfiles:profiles(),
     repositories:repoRows,
@@ -306,7 +311,8 @@ async function build(){
     edges:uniqueEdges
   };
   artifact.landscapeHash=hash(JSON.stringify({repos:repoRows.map(r=>[r.id,r.includedCommits,r.historyComplete]),nodes:nodes.map(n=>n.id),edges:uniqueEdges.map(edgeKey)}));
-  write(output,artifact);
+  artifact.evidenceSha256=evidenceDigest(artifact);
+  writeArtifact(output,artifact,{privateOutput:includePrivate});
   console.log(JSON.stringify({out:output,owner,repositories:repoRows.length,includedCommits:included,truncated:artifact.source.truncated,apiRequests:gh.requests,landscapeHash:artifact.landscapeHash}));
 }
 
