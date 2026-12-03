@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import crypto from 'node:crypto';
+import {checkEvidence} from './development-landscape-integrity.mjs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -23,6 +24,7 @@ function loadLandscape(){
   const file=arg('--landscape',process.env.CONSCIOS_DEVELOPMENT_LANDSCAPE||'artifacts/development-landscape/current.json');
   const data=readJson(file);
   if(data.kind!=='conscios-development-landscape')throw new Error('unsupported Development Landscape artifact');
+  if(Object.hasOwn(data,'evidenceSha256')&&!checkEvidence(data))throw Error('landscape evidence checksum mismatch');
   return data;
 }
 function repoFrom(data,selector){
@@ -81,7 +83,7 @@ function safePath(root,relative,{allowMissing=true}={}){
 }
 function status(data,selector){
   const {repo,root}=repoFrom(data,selector);
-  const branch=currentBranch(root),head=git(root,['rev-parse','HEAD']),porcelain=git(root,['status','--porcelain=v1'],{soft:true});
+  const branch=currentBranch(root),head=git(root,['rev-parse','HEAD']),porcelain=git(root,['status','--porcelain=v1']);
   return {repository:repo.id,root,branch,head,clean:!porcelain,changes:porcelain?porcelain.split(/\r?\n/).filter(Boolean):[],writeEnabled:false,protectedBranch:branch?protectedBranches(repo).has(branch):true};
 }
 function readFileAt(data,args){
