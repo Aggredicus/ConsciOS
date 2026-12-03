@@ -47,8 +47,10 @@ function requireAuth(data,profile,time,operation,reason){
   if(!decision.allowed)throw new Error(`capability denied: ${JSON.stringify(decision)}`);
   return decision;
 }
+// Containment: observational capability declarations are not trusted execution grants.
+// Re-enable only after authenticated, commit-bound AMEE authorization is implemented.
 function requireWrites(){
-  if(process.env.CONSCIOS_DEVELOPMENT_WRITE_ENABLE!=='1')throw new Error('development writes are disabled; set CONSCIOS_DEVELOPMENT_WRITE_ENABLE=1 explicitly');
+  throw new Error('development writes suspended pending authenticated AMEE authorization');
 }
 function currentBranch(root){return git(root,['branch','--show-current'],{soft:true})||null;}
 function protectedBranches(repo){
@@ -76,7 +78,7 @@ function safePath(root,relative,{allowMissing=true}={}){
 function status(data,selector){
   const {repo,root}=repoFrom(data,selector);
   const branch=currentBranch(root),head=git(root,['rev-parse','HEAD']),porcelain=git(root,['status','--porcelain=v1'],{soft:true});
-  return {repository:repo.id,root,branch,head,clean:!porcelain,changes:porcelain?porcelain.split(/\r?\n/).filter(Boolean):[],writeEnabled:process.env.CONSCIOS_DEVELOPMENT_WRITE_ENABLE==='1',protectedBranch:branch?protectedBranches(repo).has(branch):true};
+  return {repository:repo.id,root,branch,head,clean:!porcelain,changes:porcelain?porcelain.split(/\r?\n/).filter(Boolean):[],writeEnabled:false,protectedBranch:branch?protectedBranches(repo).has(branch):true};
 }
 function readFileAt(data,args){
   const {repo,root}=repoFrom(data,args.repository),ref=clean(args.ref||'HEAD'),file=clean(args.file);
