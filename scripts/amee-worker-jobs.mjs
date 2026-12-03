@@ -124,10 +124,17 @@ export function validateWorkerResult(job,result){
 }
 
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
-  const [requestFile,registryFile,flag,...rest]=process.argv.slice(2);
-  if(!requestFile||!registryFile||flag!=='--simulate'||rest.length)fail('Usage: node scripts/amee-worker-jobs.mjs request.json registry.json --simulate');
-  const read=p=>JSON.parse(fs.readFileSync(p,'utf8'));
-  const report=prepareWorkerJobs(read(requestFile),read(registryFile),{simulation:true});
+  const [requestFile,registryFile,flag,trustFile,...rest]=process.argv.slice(2);
+  if(!requestFile||!registryFile||rest.length||
+     !(flag==='--simulate'&&!trustFile||flag==='--reviewed'&&trustFile))
+    fail('Usage: node scripts/amee-worker-jobs.mjs request.json registry.json --simulate | --reviewed evidence-trust.json');
+  const read=p=>{
+    const stat=fs.lstatSync(p);
+    if(!stat.isFile()||stat.size>maxInputBytes)fail('Invalid or oversized input file');
+    return JSON.parse(textDecoder.decode(fs.readFileSync(p)));
+  };
+  const report=prepareWorkerJobs(read(requestFile),read(registryFile),{
+    simulation:flag==='--simulate',evidenceTrust:trustFile?read(trustFile):undefined});
   // The full report contains all role contexts; coordinator-only.
   process.stdout.write(JSON.stringify(report,null,2)+'\n');
   if(!report.jobs.length)process.exitCode=2;
