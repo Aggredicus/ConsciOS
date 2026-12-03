@@ -37,3 +37,6 @@ assert.equal(handoffRoute(graph,'A','B'),null);
 assert.equal(handoffRoute(graph,'C','B'),null);
 assert.deepEqual(handoffRoute(graph,'C','Guardian'),['C','Guardian']);
 console.log('AMEE ownership, sparse activation, deterministic routing, and negative controls passed.');
+
+// Run the adaptive selection laboratory through the existing AMEE CI entrypoint.
+await import('../amee-experts/verify.mjs');
