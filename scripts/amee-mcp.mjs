@@ -74,9 +74,13 @@ export function createAmeeService({root,registryFile,trustFile}={}){
   if(root!==implementationRoot)fail('Repository root must match the server implementation checkout');
   rootPolicy(root);
   const initialCommit=rootPolicy(root).commit;
+  // An immutable trusted checkout is an operator prerequisite. Refuse tracked
+  // changes and untracked executable files at startup; do not auto-update.
+  if(git(root,'status','--porcelain','--untracked-files=all').toString().trim())fail('Use a clean, dedicated trusted checkout');
+
   return function call(name,a={}){
     const policy=rootPolicy(root);
-    if(policy.commit!==initialCommit)fail('Restart server after checkout changes');
+    if(policy.commit!==initialCommit||git(root,'status','--porcelain','--untracked-files=all').toString().trim())fail('Restart server from a clean trusted checkout after changes');
     if(name==='conscios_status'){
       if(!exact(a,[]))fail('Status does not accept arguments');
       return {kind:'conscios-plugin-status',sourceCommit:policy.commit,architectureVersion:V0_ARCHITECTURE_VERSION,
