@@ -30,13 +30,20 @@ function verifySignature(domain,x,attestation,trust){
   const key=crypto.createPublicKey(trust[attestation.reviewerId]);
   if(key.asymmetricKeyType!=='ed25519'||!crypto.verify(null,encoded(domain,x),key,Buffer.from(attestation.signature,'base64')))fail('Reviewer signature mismatch');
 }
+export const profileFingerprint=profile=>hash(profile);
+export function taskFingerprint(job,suite){
+  const {jobId,...fixedSuite}=suite;
+  return hash({role:job.role,task:job.task,assignedPaths:job.assignedPaths, suite:fixedSuite});
+}
 export const signTrial=(trial,reviewerId,key)=>({reviewerId,signature:signed('AMEE independent task trial v1',trial,key)});
 export const signProtocol=(protocol,reviewerId,key)=>({reviewerId,signature:signed('AMEE held-out protocol v1',protocol,key)});
 export function validateProtocol(protocol,attestation,trust){
-  if(!exact(protocol,['version','suiteId','sourceCommit','skill','partition','taskIds','profileIds'])||protocol.version!==1||
+  if(!exact(protocol,['version','suiteId','sourceCommit','skill','partition','taskIds','profileIds','taskFingerprints','profileFingerprints'])||protocol.version!==1||
     !id(protocol.suiteId)||!id(protocol.skill)||!/^[a-f0-9]{40}$/.test(protocol.sourceCommit)||protocol.partition!=='held-out-learning'||
     !Array.isArray(protocol.taskIds)||!integer(protocol.taskIds.length,5,512)||!protocol.taskIds.every(id)||new Set(protocol.taskIds).size!==protocol.taskIds.length||
     !Array.isArray(protocol.profileIds)||!integer(protocol.profileIds.length,1,128)||!protocol.profileIds.every(id)||new Set(protocol.profileIds).size!==protocol.profileIds.length)fail('Invalid held-out protocol');
+  if(!exact(protocol.taskFingerprints,protocol.taskIds)||!Object.values(protocol.taskFingerprints).every(digest)||
+    !exact(protocol.profileFingerprints,protocol.profileIds)||!Object.values(protocol.profileFingerprints).every(digest))fail('Frozen task and profile fingerprints required');
   if(protocol.taskIds.length*protocol.profileIds.length>MAX_RECORDS)fail('Protocol exceeds ledger trial limit');
   verifySignature('AMEE held-out protocol v1',protocol,attestation,trust);
   return hash(protocol);
@@ -46,7 +53,7 @@ export function trialFromAcceptance({protocol,taskId,job,candidate,suite,report,
   verifyScopedJob(job);
   const prepared=prepareAcceptance(job,candidate,suite,acceptanceOptions);
   if(!protocol.taskIds.includes(taskId)||!protocol.profileIds.includes(job.expert.profileId)||job.sourceCommit!==protocol.sourceCommit||
-    suite.suiteId!==protocol.suiteId+':'+taskId)fail('Task is outside frozen protocol');
+    suite.suiteId!==protocol.suiteId+':'+taskId||taskFingerprint(job,suite)!==protocol.taskFingerprints[taskId])fail('Task is outside frozen protocol');
   const mode=job.mode==='fixture-simulation'?'fixture':'reviewed';
   if(!exact(report,['kind','version','mode','jobId','role','sourceCommit','suiteId','suiteSha256','candidateSha256','reviewerId','imageId','results','counts','status','benchmarkAdmission','mergeAuthorized'])||
     report.kind!=='amee-acceptance-report'||report.version!==1||report.mode!==(mode==='fixture'?'fixture-simulation':'operator-approved-rootless-container')||
@@ -74,14 +81,14 @@ export function trialFromAcceptance({protocol,taskId,job,candidate,suite,report,
   if(canonical(counts)!==canonical(report.counts)||report.status!==status)fail('Acceptance counts or status mismatch');
   // A task that already passed in the baseline is not evidence of a solved defect.
   const outcome=status==='inconclusive'?'inconclusive':counts.baselinePassed===counts.trials?'non-discriminating':status;
-  return {version:1,protocolSha256:hash(protocol),taskId,mode,sourceCommit:job.sourceCommit,
+  return {version:1,protocolSha256:hash(protocol),taskId,taskFingerprint:taskFingerprint(job,suite),mode,sourceCommit:job.sourceCommit,
     expert:{...job.expert,role:job.role},skill:protocol.skill,suite:protocol.suiteId,jobId:job.jobId,
     acceptanceSha256:hash(report),candidateSha256:prepared.candidateSha256,suiteSha256:prepared.suiteSha256,outcome};
 }
-const trialKeys=['version','protocolSha256','taskId','mode','sourceCommit','expert','skill','suite','jobId','acceptanceSha256','candidateSha256','suiteSha256','outcome'];
+const trialKeys=['version','protocolSha256','taskId','taskFingerprint','mode','sourceCommit','expert','skill','suite','jobId','acceptanceSha256','candidateSha256','suiteSha256','outcome'];
 function validateTrial(trial,protocol,mode){
   if(!exact(trial,trialKeys)||trial.version!==1||trial.protocolSha256!==hash(protocol)||!protocol.taskIds.includes(trial.taskId)||
-    trial.mode!==mode||trial.sourceCommit!==protocol.sourceCommit||trial.skill!==protocol.skill||trial.suite!==protocol.suiteId||
+    trial.taskFingerprint!==protocol.taskFingerprints[trial.taskId]||trial.mode!==mode||trial.sourceCommit!==protocol.sourceCommit||trial.skill!==protocol.skill||trial.suite!==protocol.suiteId||
     !exact(trial.expert,identity)||!protocol.profileIds.includes(trial.expert.profileId)||
     identity.some(k=>typeof trial.expert[k]!=='string'||!trial.expert[k].length||trial.expert[k].length>256)||
     !/^JOB-[a-f0-9]{64}$/.test(trial.jobId)||!['passed','failed','inconclusive','non-discriminating'].includes(trial.outcome)||
@@ -122,7 +129,7 @@ export function aggregateLedger(ledger,protocol,profiles,options){
   const cells=[];
   for(const profileId of protocol.profileIds){
     const p=profiles.find(p=>p.id===profileId);
-    if(!p||!p.skills.includes(protocol.skill))fail('Frozen expert missing or skill changed');
+    if(!p||!p.skills.includes(protocol.skill)||profileFingerprint(p)!==protocol.profileFingerprints[profileId])fail('Frozen expert missing or profile revision changed');
     const entries=ledger.entries.filter(e=>e.trial.expert.profileId===profileId);
     for(const e of entries)if(!identity.every(k=>e.trial.expert[k]===(k==='profileId'?p.id:p[k])))fail('Expert revision changed');
     const trials=entries.map(e=>e.trial);
