@@ -3,6 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
 import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {sha256,validateWorkerResult} from './amee-worker-jobs.mjs';
 
 const fail=message=>{throw new Error(message)};
@@ -54,7 +55,10 @@ export function runLocalFixture(job,{dockerBinary,socketPath,imageId}={}){
     env,timeout:10000,maxBuffer:maxOutput,killSignal:'SIGKILL',stdio:['pipe','pipe','pipe'],...options});
   let attempted=false;
   try{
-    const security=JSON.parse(call(['info','--format','{{json .SecurityOptions}}']).toString('utf8'));
+    const daemon=JSON.parse(call(['info','--format','{{json .}}']).toString('utf8'));
+    const security=daemon.SecurityOptions;
+    if(daemon.CgroupVersion!=='2'||!['MemoryLimit','SwapLimit','CpuCfsQuota','PidsLimit'].every(k=>daemon[k]===true))
+      fail('Rootless cgroup v2 memory, swap, CPU and PID enforcement required');
     if(!Array.isArray(security)||!security.some(x=>typeof x==='string'&&x.split(',').includes('name=rootless'))||
        !security.some(x=>typeof x==='string'&&x.split(',').includes('name=seccomp')))
       fail('Rootless Docker with seccomp required; no fallback');
@@ -83,4 +87,14 @@ export function runLocalFixture(job,{dockerBinary,socketPath,imageId}={}){
       }
     }finally{fs.rmSync(config,{recursive:true,force:true})}
   }
+}
+
+if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+  const [jobFile,dockerBinary,socketPath,imageId,...rest]=process.argv.slice(2);
+  if(!jobFile||!dockerBinary||!socketPath||!imageId||rest.length)
+    fail('Usage: node scripts/amee-local-worker.mjs job.json /absolute/docker /absolute/socket sha256:...');
+  const stat=fs.statSync(jobFile);
+  if(!stat.isFile()||stat.size>maxInput)fail('Invalid job input file');
+  const job=JSON.parse(fs.readFileSync(jobFile,'utf8'));
+  process.stdout.write(JSON.stringify(runLocalFixture(job,{dockerBinary,socketPath,imageId}),null,2)+'\n');
 }
