@@ -145,7 +145,11 @@ async function build(){
   const maxBranches=Math.max(1,Math.min(1000,num('--max-branches-per-repo',300)));
   const output=path.resolve(arg('--out','artifacts/development-landscape/current.json'));
   const gh=new GitHub(token);
-  const repos=await listOwnedRepos(gh,owner);
+  // Private metadata requires explicit operator opt-in and a separate output path.
+  const includePrivate=argv.includes('--include-private');
+  if(includePrivate&&(!token||!arg('--out')))throw new Error('--include-private requires an authenticated token and explicit --out');
+  const discovered=await listOwnedRepos(gh,owner);
+  const repos=discovered.filter(r=>r.private===false||includePrivate);
   if(!repos.length)throw new Error(`No repositories found for GitHub owner ${owner}`);
 
   const states=await collectHistories(gh,repos,cap,chunk);
@@ -229,6 +233,8 @@ async function build(){
       kind:'github-owner',
       owner,
       authenticated:Boolean(token),
+      privateRepositoriesIncluded:includePrivate,
+      visibilityScope:includePrivate?'accessible-owned':'public-only',
       globalCommitCap:cap,
       includedCommits:included,
       totalCommits:included,
