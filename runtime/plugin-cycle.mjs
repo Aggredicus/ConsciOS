@@ -1,5 +1,6 @@
 import {createLiveScheduler,makeBrowserObservation,LIVE_STAGE_ORDER} from './live-scheduler.mjs';
 import {V0_ARCHITECTURE_VERSION} from './v0-modular.mjs';
+import {V0_WORKSPACE_CAPACITY} from '../cognition/workspace/v0-runtime.mjs';
 
 const fail=m=>{throw new TypeError(m)};
 const exact=(x,required,optional=[])=>x&&typeof x==='object'&&!Array.isArray(x)&&required.every(k=>Object.hasOwn(x,k))&&Object.keys(x).every(k=>required.includes(k)||optional.includes(k));
@@ -33,7 +34,7 @@ export function cognizeForPlugin(args){
     mode:'deterministic-scheduler',modelInvoked:false,persistentMemory:false,externalActions:false,
     workspacePolicy,observationCount:fixture.length,stages,
     events:state.events.map(e=>({id:e.id,source:e.source,target:e.target,type:e.type,causalParents:e.causalParents,epistemicStatus:e.epistemicStatus,globallyAvailable:e.globallyAvailable})),
-    workspace:{capacity:2,selected:state.workspace.map(e=>e.id),suppressed:state.suppressed.map(e=>e.id)},
+    workspace:{capacity:V0_WORKSPACE_CAPACITY,selected:state.workspace.map(e=>e.id),suppressed:state.suppressed.map(e=>e.id)},
     assessment:{confidence:state.meta.confidence,confidenceMeaning:'deterministic functional heuristic, not semantic accuracy',
       homeostasis:state.homeostasis.status,guardian:state.guardian.decision,executive:state.executive.status,
       selectedAction:state.executive.action?.kind??null},
