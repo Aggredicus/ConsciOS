@@ -87,3 +87,6 @@ try{
   assert.throws(()=>prepareAcceptance(job,fixed,suite,options),/differs/);
   console.log('AMEE independent signed acceptance, pinned scope, paired fixture execution, regression and fail-closed controls passed.');
 }finally{fs.rmSync(temp,{recursive:true,force:true})}
+
+// Additional receipt verification; all scoped acceptance fixtures above are unchanged.
+await import('../pr-review-receipt/verify.mjs');
