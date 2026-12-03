@@ -95,6 +95,29 @@ try{
   assert.match(read.content,/alpha/);
   assert.equal(read.content,'alpha\n');assert.equal(read.commit,first);assert.equal(Buffer.from(read.contentBase64,'base64').toString(),'alpha\n');assert.equal(read.bytes,6);assert.equal(read.sha256, (await import('node:crypto')).createHash('sha256').update('alpha\n').digest('hex'));
 
+  // Independent Codex finding: replacements must not change commit-bound bytes.
+  // Use a separate branch, then restore HEAD before existing mutation tests.
+  git(repo,['checkout','-b','fixture/replacement']);
+  fs.writeFileSync(path.join(repo,'a.txt'),'omega\n');
+  git(repo,['add','a.txt']);git(repo,['commit','-m','replacement fixture']);
+  const second=git(repo,['rev-parse','HEAD']);
+  const firstBlob=git(repo,['rev-parse',first+':a.txt']);
+  const secondBlob=git(repo,['rev-parse',second+':a.txt']);
+  git(repo,['checkout','main']);
+  git(repo,['replace',first,second]);
+  assert.equal(git(repo,['show',first+':a.txt']),'omega','fixture must reproduce replacement behavior');
+  const readOriginal=()=>JSON.parse(run('scripts/development-landscape-git.mjs',['read-file',...base,'--profile','observer','--ref',first,'--file','a.txt'],{env:readEnv}));
+  const replacedCommit=readOriginal();
+  assert.equal(replacedCommit.commit,first);assert.equal(replacedCommit.content,'alpha\n');assert.equal(replacedCommit.sha256,read.sha256);
+  git(repo,['replace','-d',first]);
+  git(repo,['replace',firstBlob,secondBlob]);
+  assert.equal(git(repo,['show',first+':a.txt']),'omega','blob replacement fixture must reproduce substitution');
+  const replacedBlob=readOriginal();
+  assert.equal(replacedBlob.commit,first);assert.equal(replacedBlob.content,'alpha\n');assert.equal(replacedBlob.contentBase64,read.contentBase64);assert.equal(replacedBlob.sha256,read.sha256);
+  assert.equal(git(repo,['replace','-l']),firstBlob,'read must not remove operator replacement refs');
+  git(repo,['replace','-d',firstBlob]);
+  git(repo,['branch','-D','fixture/replacement']);
+
   // v0.2 containment replaces legacy successful mutation with fail-closed behavior.
   // Keep the real repository fixture and verify denial plus unchanged Git state.
   const contentFile=path.join(temp,'content.txt');fs.writeFileSync(contentFile,'beta\n');
@@ -150,6 +173,19 @@ assert.equal(h[0].complete,true);
 assert.equal(new Set(h[0].loaded.map(x=>x.sha)).size,3);
 assert.ok(requested.some(x=>x.includes('sha='+shaA)));
 assert.ok(requested.some(x=>x.includes('sha='+shaB)));
+// Independent Codex finding: duplicate-only queue consumption is still progress.
+const shaD='1'.repeat(40);
+const duplicateOnly={get:async url=>{
+  if(url.includes('/branches?'))return [{name:'main',commit:{sha:shaA}},{name:'feature',commit:{sha:shaB}}];
+  if(url.includes('/commits?sha='+shaA))return [{sha:shaA},{sha:shaC},{sha:shaD}];
+  if(url.includes('/commits?sha='+shaB))return [{sha:shaB},{sha:shaC}];
+  throw Error('unexpected request '+url);
+}};
+const overlapped=await collectHistories(duplicateOnly,input,100,1,10,true);
+assert.deepEqual(new Set(overlapped[0].loaded.map(x=>x.sha)),new Set([shaA,shaB,shaC,shaD]));
+assert.equal(overlapped[0].loaded.length,4);assert.equal(overlapped[0].complete,true);
+const overlapCap=await collectHistories(duplicateOnly,input,3,1,10,true);
+assert.equal(overlapCap[0].loaded.length,3);assert.equal(overlapCap[0].complete,false);
 const capped=await collectHistories(mock,input,1,1,10,true);
 assert.equal(capped[0].loaded.length,1);
 assert.equal(capped[0].complete,false);
@@ -207,4 +243,4 @@ if(process.platform!=='win32'){
   fs.chmodSync(dir,0o700);assert.throws(()=>privateDestination(path.join(ROOT,'unsafe.json'),{cwd:ROOT}));
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 }
-console.log(JSON.stringify({ok:true,landscape,quality,mcp,gitMcp,temporalGit:true,containment,pinnedHistory:true,structuralFixture:true,reviewHardening:true}));
+console.log(JSON.stringify({ok:true,landscape,quality,mcp,gitMcp,temporalGit:true,containment,pinnedHistory:true,structuralFixture:true,reviewHardening:true,codexReplacementRegression:true,codexDuplicateHistoryRegression:true}));
