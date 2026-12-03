@@ -60,7 +60,7 @@ try{
   const get=id=>{if(!ids.has(id))ids.set(id,new Node(id));return ids.get(id)};
   get('amee-data').textContent=payload;
   const context={document:{getElementById:get,createElement:tag=>new Node(tag),createElementNS:(_,tag)=>new Node(tag)},console};
-  vm.runInNewContext(script,context);
+  vm.runInNewContext(script.split('// AMEE dashboard isolated closure')[1],context);
   get('ameeOpen').click();
   assert.equal(get('ameeDialog').open,true);
   assert.match(get('ameeNotice').textContent,/SYNTHETIC FIXTURE/);
