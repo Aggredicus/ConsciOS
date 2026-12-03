@@ -10,6 +10,8 @@
 @media(pointer:coarse){button,.fileLabel,select,input[type=search],input[type=number]{min-height:44px;font-size:16px}.result{min-height:48px;padding:.7rem .8rem}.timeline input{height:32px}.gestureHint{display:block}.temporalDock button,.temporalDock select,.temporalDock input{min-height:42px}}
 @media(max-width:820px){.app{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) minmax(180px,36%)}.app.panel-hidden{grid-template-rows:auto 1fr}.app.panel-hidden .side{display:none}.side{border-left:0;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}.results{max-height:38%}.toolbar{padding:max(.45rem,env(safe-area-inset-top)) max(.45rem,env(safe-area-inset-right)) .45rem max(.45rem,env(safe-area-inset-left));gap:.4rem;scrollbar-width:none}.toolbar::-webkit-scrollbar{display:none}.brand{font-size:.9rem}.legend{display:none}.mobileOnly{display:inline-flex;align-items:center;justify-content:center}.searchBox{padding:.55rem}.inspector{padding:.65rem}.timeline input{width:92px}.hud{left:.5rem;bottom:.5rem;max-width:calc(100% - 1rem);font-size:.72rem}.temporalDock{bottom:max(.5rem,env(safe-area-inset-bottom));grid-template-columns:auto auto minmax(90px,1fr);gap:.35rem;padding:.45rem}.temporalDock .speedGroup{grid-column:1/3}.temporalDock .timeBadge{grid-column:3;text-align:right}.temporalMeta{grid-column:1/-1}.stage.temporal-active .hud{bottom:8.3rem}}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
+
+#ameeDialog{width:min(1040px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--line);border-radius:16px;background:var(--panel);color:var(--text);overflow:auto}#ameeDialog::backdrop{background:rgba(0,0,0,.76)}.ameeHeader{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:.7rem;flex-wrap:wrap;background:var(--panel);padding:1rem;border-bottom:1px solid var(--line)}.ameeHeader h2{margin:0;font-size:1.05rem;flex:1}.ameeBody{padding:1rem}.ameeNotice{font-size:.82rem;line-height:1.55;color:var(--muted);margin:.2rem 0 1rem;overflow-wrap:anywhere}.ameeMetrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:.65rem;margin:.8rem 0}.ameeMetric{border:1px solid var(--line);border-radius:10px;padding:.75rem;overflow-wrap:anywhere}.ameeMetric small{display:block;color:var(--muted);font-size:.73rem;margin-bottom:.35rem}.ameeMetric strong{font-size:1.05rem;font-variant-numeric:tabular-nums}.ameeLayout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:1rem}.ameeGraph{border:1px solid var(--line);border-radius:12px;background:var(--bg);width:100%;display:block;min-height:220px}.ameeRoleGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:.4rem;margin:.7rem 0}.ameeRoleGrid button{font-size:.78rem;overflow-wrap:anywhere;text-align:left;min-height:44px}.ameeRoleGrid button small{display:block;color:var(--muted);margin-top:.2rem}.ameeInspector{min-width:0;border:1px solid var(--line);border-radius:12px;padding:.8rem;overflow-wrap:anywhere}.ameeInspector h3,.ameeBody h3{font-size:.95rem;margin:.5rem 0}.ameeInspector dl{display:grid;grid-template-columns:minmax(80px,.8fr) minmax(0,1.2fr);gap:.4rem;font-size:.78rem}.ameeInspector dt{color:var(--muted)}.ameeInspector dd{margin:0;overflow-wrap:anywhere}.ameeBudget{margin:.6rem 0;font-size:.78rem}.ameeBudget progress{display:block;width:100%;height:10px;accent-color:#59c7b4;margin:.35rem 0}.ameeLegend{display:flex;gap:.8rem;flex-wrap:wrap;color:var(--muted);font-size:.74rem}.ameeRoute{font-size:.78rem;overflow-wrap:anywhere;margin:.45rem 0}.ameeError{color:var(--remove)}@media(max-width:720px){.ameeLayout{grid-template-columns:1fr}.ameeHeader{padding:.65rem}.ameeBody{padding:.7rem}.ameeGraph{min-height:180px}.ameeHeader h2{flex-basis:100%}} 
 </style>
 </head>
 <body>
@@ -17,6 +19,7 @@
 <header class="toolbar">
   <div class="brand">Self-Model Studio</div>
   <label class="fileLabel">Open data <input id="file" type="file" accept="application/json,.json"></label>
+  <button id="ameeOpen" type="button">AMEE</button>
   <button id="mode2d" type="button" aria-pressed="true">2D</button>
   <button id="mode3d" type="button" aria-pressed="false">3D</button>
   <button id="mode4d" type="button" aria-pressed="false">4D</button>
@@ -45,6 +48,28 @@
 </main>
 <aside class="side"><div class="searchBox"><label for="search" class="sr">Search graph</label><input id="search" type="search" placeholder="Search nodes, files, sections, findings…" autocomplete="off"></div><div class="results" id="results" aria-live="polite"></div><section class="inspector" id="inspector"><h2>Selection</h2><div class="notice">Tap or click a node to inspect its provenance, diff state, and relationships.</div></section></aside>
 </div>
+<dialog id="ameeDialog" aria-labelledby="ameeTitle">
+  <header class="ameeHeader"><h2 id="ameeTitle">AMEE · Development organization</h2>
+    <button id="ameeImport" type="button">Open observation</button><input id="ameeFile" type="file" accept="application/json,.json" hidden>
+    <button id="ameeReset" type="button">Reset</button><button id="ameeClose" type="button">Close</button>
+  </header>
+  <div class="ameeBody">
+    <p id="ameeNotice" class="ameeNotice" role="status">No AMEE observation loaded. Open a metadata-only observation generated by the local coordinator.</p>
+    <div id="ameeMetrics" class="ameeMetrics"></div>
+    <div class="ameeLayout">
+      <section aria-label="Role communication graph">
+        <svg id="ameeGraph" class="ameeGraph" viewBox="0 0 660 420" role="img" aria-label="Directed role communication topology"></svg>
+        <p class="ameeLegend">● Implementation · ◇ Coordination · ○ Unassigned · Dashed amber = proposed route</p>
+        <div id="ameeRoles" class="ameeRoleGrid" aria-label="Inspect cognitive roles"></div>
+      </section>
+      <section id="ameeInspector" class="ameeInspector" aria-live="polite"></section>
+    </div>
+    <h3>Estimated resource budget</h3><div id="ameeBudget"></div>
+    <h3>Proposed handoff routes</h3><div id="ameeRoutes"></div>
+    <p class="ameeNotice">Read-only metadata. Proposed assignments are not live workers; imported candidates are not accepted changes. No model calls, network transfers, repository writes or merge controls.</p>
+  </div>
+</dialog>
+<script id="amee-data" type="application/json">{"embedded":false}</script>
 <script id="graph-data" type="application/json">{"embedded":false}</script>
 <script id="history-data" type="application/json">{"embedded":false}</script>
 <script>
@@ -108,6 +133,102 @@ window.Codebase4D=window.ConsciOSStudio;
 window.addEventListener('message',async e=>{const m=e.data;if(!m||m.type!=='CONSCIOS_STUDIO_COMMAND')return;try{const result=await agentCommand(m.action,m.params||{});e.source?.postMessage({type:'CONSCIOS_STUDIO_RESPONSE',requestId:m.requestId,result},e.origin||'*')}catch(error){e.source?.postMessage({type:'CONSCIOS_STUDIO_RESPONSE',requestId:m.requestId,error:String(error.message||error)},e.origin||'*')}});
 window.dispatchEvent(new CustomEvent('conscios:studio-ready',{detail:agentState()}));
 const embeddedGraph=parseEmbedded('graph-data'),embeddedHistory=parseEmbedded('history-data');if(embeddedGraph&&Array.isArray(embeddedGraph.nodes))setGraph(embeddedGraph);if(embeddedHistory?.kind==='conscios-temporal-graph-history'){state.history=embeddedHistory;state.historyCache.clear()}resize();if(state.nodes.length)fitView();setTimeout(()=>$('gestureHint').classList.add('hidden'),5200);updateTemporalUI();
+})();
+</script>
+
+<script>
+(()=>{'use strict';
+const $=id=>document.getElementById(id),dialog=$('ameeDialog');
+const allowedRoles=new Set(['Sensorium','GlobalWorkspace','WorldModel','SelfModel','Memory','Counterfactual','Metacognition','Homeostasis','Guardian','Executive','Expression','ObserverScientist','ScientificAuditor','WelfareAuditor']);
+const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+const num=(x,max=1000000000)=>Number.isSafeInteger(x)&&x>=0&&x<=max;
+const hex=(x,n)=>typeof x==='string'&&x.length===n&&/^[a-f0-9]+$/.test(x);
+const budget=x=>exact(x,['memoryMiB','tokens','milliseconds'])&&Object.values(x).every(v=>num(v));
+const fail=()=>{throw new Error('Expected a bounded metadata-only AMEE observation; raw jobs, receipts and candidate files are not supported.')};
+function validate(d){
+  if(!exact(d,['kind','version','topologyCommit','sourceCommit','evidenceMode','status','roles','routes','budget','estimatedTotals','blockerCount'])||d.kind!=='conscios-amee-observation'||d.version!==1||!hex(d.topologyCommit,40)||
+    !(d.sourceCommit===null||d.sourceCommit===d.topologyCommit)||!['none','fixture-simulation','signature-and-artifact-checked'].includes(d.evidenceMode)||
+    !['no-run-imported','jobs-prepared','blocked'].includes(d.status)||!num(d.blockerCount)||
+    !Array.isArray(d.roles)||d.roles.length!==allowedRoles.size||!Array.isArray(d.routes)||d.routes.length>14||
+    !(d.budget===null||budget(d.budget))||!(d.estimatedTotals===null||budget(d.estimatedTotals)))fail();
+  const seen=new Set();
+  for(const r of d.roles){
+    if(!exact(r,['role','communicatesWith','observesAll','assignment','expert','context','jobId','candidate'])||!allowedRoles.has(r.role)||seen.has(r.role)||
+      !Array.isArray(r.communicatesWith)||r.communicatesWith.length>14||new Set(r.communicatesWith).size!==r.communicatesWith.length||r.communicatesWith.some(x=>!allowedRoles.has(x))||
+      typeof r.observesAll!=='boolean'||!['implementation','coordination','unassigned'].includes(r.assignment)||
+      !(r.expert===null||exact(r.expert,['configurationFingerprint','score','evidenceCount'])&&hex(r.expert.configurationFingerprint,64)&&num(r.expert.score,1000000)&&num(r.expert.evidenceCount,32))||
+      !(r.context===null||exact(r.context,['files','bytes','assignedPaths','estimate'])&&num(r.context.files)&&num(r.context.bytes,8*1024*1024)&&num(r.context.assignedPaths)&&budget(r.context.estimate))||
+      !(r.jobId===null||typeof r.jobId==='string'&&/^JOB-[a-f0-9]{64}$/.test(r.jobId))||
+      !(r.candidate===null||exact(r.candidate,['state','changes','acceptance'])&&r.candidate.state==='candidate-imported'&&num(r.candidate.changes)&&r.candidate.acceptance==='not-run'))fail();
+    if(Boolean(r.jobId)!==Boolean(r.expert)||Boolean(r.jobId)!==Boolean(r.context)||r.jobId&&r.assignment!=='implementation'||r.candidate&&!r.jobId)fail();
+    seen.add(r.role);
+  }
+  for(const r of d.routes){
+    if(!exact(r,['role','route'])||!allowedRoles.has(r.role)||!Array.isArray(r.route)||r.route.length<2||r.route.length>14||r.route.at(-1)!==r.role||new Set(r.route).size!==r.route.length||
+      r.route.some((x,i)=>!allowedRoles.has(x)||i>0&&!d.roles.find(z=>z.role===r.route[i-1]).communicatesWith.includes(x)))fail();
+  }
+  if(d.status==='no-run-imported'&&(d.sourceCommit!==null||d.evidenceMode!=='none'||d.budget!==null||d.estimatedTotals!==null||d.routes.length||d.blockerCount||d.roles.some(r=>r.assignment!=='unassigned'||r.jobId)))fail();
+  if(d.status!=='no-run-imported'&&(!d.sourceCommit||d.evidenceMode==='none'||!d.budget))fail();
+  if(d.status==='blocked'&&(d.estimatedTotals!==null||d.roles.some(r=>r.jobId)))fail();
+  if(d.status==='jobs-prepared'&&(!d.estimatedTotals||d.roles.some(r=>r.assignment==='implementation'&&!r.jobId)||!d.roles.some(r=>r.jobId)||Object.keys(d.budget).some(k=>d.estimatedTotals[k]>d.budget[k]||d.estimatedTotals[k]!==d.roles.reduce((s,r)=>s+(r.context?.estimate[k]??0),0))))fail();
+  return d;
+}
+let data=null,embedded=null,selected=null;
+const el=(tag,content)=>{const n=document.createElement(tag);if(content!==undefined)n.textContent=String(content);return n};
+const svg=(tag,attrs={})=>{const n=document.createElementNS('http'+'://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));return n};
+function metric(label,value){const n=el('div');n.className='ameeMetric';n.append(el('small',label),el('strong',value));$('ameeMetrics').append(n)}
+const fmt=x=>x.toLocaleString();
+function graph(){
+  const g=$('ameeGraph');g.replaceChildren();if(!data)return;
+  const defs=svg('defs'),arrow=svg('marker',{id:'ameeArrow',viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:5,markerHeight:5,orient:'auto-start-reverse'});
+  arrow.append(svg('path',{d:'M 0 0 L 10 5 L 0 10 z',fill:'#8293aa'}));defs.append(arrow);g.append(defs);
+  const roles=data.roles,positions=new Map(roles.map((r,i)=>{const a=-Math.PI/2+2*Math.PI*i/roles.length;return [r.role,{x:330+235*Math.cos(a),y:210+158*Math.sin(a)}]}));
+  const active=new Set(data.routes.flatMap(r=>r.route.slice(1).map((v,i)=>r.route[i]+'>'+v)));
+  function edge(from,to,route){const a=positions.get(from),b=positions.get(to),dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);if(!len)return;
+    const line=svg('line',{x1:a.x+dx*15/len,y1:a.y+dy*15/len,x2:b.x-dx*18/len,y2:b.y-dy*18/len,stroke:route?'#f7c948':'#64748b','stroke-opacity':route?.95:(selected===from||selected===to?.8:.24),'stroke-width':route?2.3:1.1,'marker-end':'url(#ameeArrow)'});
+    if(route)line.setAttribute('stroke-dasharray','5 3');g.append(line)}
+  for(const r of roles)for(const other of r.communicatesWith)edge(r.role,other,false);
+  for(const r of roles)for(const other of r.communicatesWith)if(active.has(r.role+'>'+other))edge(r.role,other,true);
+  for(const r of roles){
+    const p=positions.get(r.role),on=r.role===selected,col=r.assignment==='implementation'?'#59c7b4':r.assignment==='coordination'?'#f7c948':'#718096';
+    const group=svg('g',{cursor:'pointer',role:'button',tabindex:0,'aria-label':r.role+' '+r.assignment});
+    if(r.assignment==='coordination')group.append(svg('rect',{x:p.x-9,y:p.y-9,width:18,height:18,transform:'rotate(45 '+p.x+' '+p.y+')',fill:'#11161f',stroke:col,'stroke-width':on?4:2}));
+    else group.append(svg('circle',{cx:p.x,cy:p.y,r:12,fill:r.assignment==='implementation'?col:'#11161f',stroke:on?'#fff':col,'stroke-width':on?3:2}));
+    const label=svg('text',{x:p.x,y:p.y+24,'text-anchor':'middle',fill:'#eef2f7','font-size':10});label.textContent=r.role;group.append(label);
+    group.addEventListener('click',()=>choose(r.role));group.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.stopPropagation();choose(r.role)}});g.append(group);
+  }
+}
+function choose(role){selected=role;graph();inspect();for(const b of $('ameeRoles').children)b.setAttribute('aria-pressed',String(b.dataset.role===role))}
+function inspect(){
+  const box=$('ameeInspector');box.replaceChildren();
+  const r=data?.roles.find(r=>r.role===selected);box.append(el('h3',r?.role||'Role details'));
+  if(!r){box.append(el('p','Select a role to inspect its information boundary.'));return}
+  const fields=[['Assignment',r.assignment],['Declared outgoing links',r.communicatesWith.join(', ')||'None'],['Observes all',r.observesAll?'Yes (observation only)':'No'],['Job',r.jobId||'Not prepared'],['Expert fingerprint',r.expert?.configurationFingerprint||'—'],['Conservative score',r.expert?(r.expert.score/10000).toFixed(2)+'%':'Not selected'],['Evidence records',r.expert?.evidenceCount??'—'],['Context files',r.context?.files??'—'],['Context bytes',r.context?fmt(r.context.bytes):'—'],['Assigned paths',r.context?.assignedPaths??'—'],['Estimated memory',r.context?fmt(r.context.estimate.memoryMiB)+' MiB':'—'],['Candidate changes',r.candidate?.changes??'Not imported'],['Acceptance',r.candidate?.acceptance??'Not observed']];
+  const dl=el('dl');for(const [k,v] of fields)dl.append(el('dt',k),el('dd',v));box.append(dl);
+}
+function render(){
+  for(const id of ['ameeMetrics','ameeRoles','ameeBudget','ameeRoutes','ameeInspector'])$(id).replaceChildren();
+  if(!data){$('ameeNotice').textContent='No AMEE observation loaded. Open a metadata-only observation generated by the local coordinator.';graph();inspect();return}
+  const d=data,assigned=d.roles.filter(r=>r.assignment==='implementation'),jobs=d.roles.filter(r=>r.jobId),results=d.roles.filter(r=>r.candidate);
+  $('ameeNotice').textContent='Topology commit '+d.topologyCommit+' · '+(d.status==='no-run-imported'?'No run imported':d.status==='blocked'?'Blocked proposal':'Prepared jobs')+' · '+(d.evidenceMode==='fixture-simulation'?'SYNTHETIC FIXTURE — not model performance':d.evidenceMode==='signature-and-artifact-checked'?'Imported reviewed-evidence label; not independently authenticated by this viewer':'No benchmark evidence imported')+' · Not live telemetry.';
+  metric('Implementation roles',assigned.length+' / '+d.roles.length);metric('Prepared jobs',jobs.length);metric('Imported candidates',results.length);metric('Scoped context bytes',fmt(jobs.reduce((s,r)=>s+r.context.bytes,0)));metric('Recorded blockers',d.blockerCount);
+  for(const r of d.roles){const b=el('button');b.type='button';b.dataset.role=r.role;b.append(el('strong',r.role),el('small',r.assignment));b.onclick=()=>choose(r.role);$('ameeRoles').append(b)}
+  for(const [k,label,unit] of [['memoryMiB','Memory','MiB'],['tokens','Tokens',''],['milliseconds','Serial time','ms']]){
+    const n=el('div');n.className='ameeBudget';const total=d.estimatedTotals?.[k],limit=d.budget?.[k];
+    n.append(el('div',label+': '+(total===undefined?'Not estimated':fmt(total)+' / '+fmt(limit)+' '+unit)));
+    if(total!==undefined){const p=el('progress');p.max=Math.max(1,limit);p.value=total;p.setAttribute('aria-label',label+' estimated allocation');n.append(p)}$('ameeBudget').append(n)
+  }
+  if(!d.routes.length)$('ameeRoutes').append(el('p','No proposed routes imported.'));
+  for(const r of d.routes){const n=el('p',r.route.join(' → '));n.className='ameeRoute';$('ameeRoutes').append(n)}
+  choose(selected&&d.roles.some(r=>r.role===selected)?selected:assigned[0]?.role||d.roles[0]?.role);
+}
+function load(d){data=validate(d);selected=null;render()}
+try{const initial=JSON.parse($('amee-data').textContent);if(initial.kind==='conscios-amee-observation'){embedded=validate(initial);data=embedded}}catch{embedded=null;data=null}
+$('ameeOpen').onclick=()=>{render();dialog.showModal()};$('ameeClose').onclick=()=>dialog.close();
+$('ameeImport').onclick=()=>$('ameeFile').click();
+$('ameeReset').onclick=()=>{data=embedded;selected=null;render()};
+$('ameeFile').onchange=async e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;try{if(f.size>256*1024)fail();load(JSON.parse(await f.text()))}catch(err){$('ameeNotice').textContent='Import rejected: '+err.message}};
+dialog.addEventListener('keydown',e=>e.stopPropagation());
 })();
 </script>
 </body>
