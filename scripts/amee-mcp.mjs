@@ -7,6 +7,8 @@ import {prepareAmeeContexts} from './amee-context.mjs';
 import {selectAmeeExperts} from './amee-experts.mjs';
 import {admitReviewedRegistry,sha256} from './amee-worker-jobs.mjs';
 import {buildAmeeStudio} from './amee-studio-observation.mjs';
+import {cognizeForPlugin,compareWorkspacePolicies} from '../runtime/plugin-cycle.mjs';
+import {V0_ARCHITECTURE_VERSION} from '../runtime/v0-modular.mjs';
 
 const fail=m=>{throw new Error(m)};
 const MAX_IN=128*1024,MAX_OUT=128*1024,MAX_CONFIG=8*1024*1024;
@@ -33,7 +35,13 @@ const selectionSchema={type:'object',additionalProperties:false,required:['bench
 const selectSchema={...requestSchema,required:[...requestSchema.required,'selection'],properties:{...requestSchema.properties,selection:selectionSchema}};
 const empty={type:'object',additionalProperties:false,properties:{}};
 const tool=(name,description,inputSchema)=>({name,description,inputSchema,annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false}});
+const observations={type:'array',minItems:1,maxItems:8,items:{type:'string',minLength:1,maxLength:2048}};
+const cycleSchema={type:'object',additionalProperties:false,required:['observations'],properties:{observations,workspacePolicy:{enum:['raw','diverse','soft']}}};
+const experimentSchema={type:'object',additionalProperties:false,required:['observations'],properties:{observations}};
 export const tools=[
+  tool('conscios_status','Inspect the actual available capabilities of this server, not simulated worker availability.',empty),
+  tool('conscios_cognize','Run the existing stateless deterministic ConsciOS scheduler on explicit observations. No LLM, memory persistence or external actions.',cycleSchema),
+  tool('conscios_experiment','Compare raw, diverse and soft workspace competition on identical supplied observations. Descriptive deterministic results only.',experimentSchema),
   tool('amee_inspect','Inspect configured repository roles and directed communication rules. No source content or local credentials returned.',empty),
   tool('amee_plan','Compute an ownership-constrained, proposal-only development plan. Explicit repository-relative file paths required.',requestSchema),
   tool('amee_context','Recompute the plan and inspect commit-pinned context counts for each role. No file content or context transfer.',requestSchema),
@@ -60,9 +68,24 @@ export function createAmeeService({root,registryFile,trustFile}={}){
   if(Boolean(registryFile)!==Boolean(trustFile))fail('Registry and trust files must be configured together');
   const configured=Boolean(registryFile);
   if(configured&&(!path.isAbsolute(registryFile)||!path.isAbsolute(trustFile)))fail('Evidence configuration paths must be absolute');
+  // Runtime imports are loaded from this checkout, not from a user-selected
+  // second checkout. Reject mismatched root to keep reported provenance true.
+  const implementationRoot=fs.realpathSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..'));
+  if(root!==implementationRoot)fail('Repository root must match the server implementation checkout');
   rootPolicy(root);
+  const initialCommit=rootPolicy(root).commit;
   return function call(name,a={}){
     const policy=rootPolicy(root);
+    if(policy.commit!==initialCommit)fail('Restart server after checkout changes');
+    if(name==='conscios_status'){
+      if(!exact(a,[]))fail('Status does not accept arguments');
+      return {kind:'conscios-plugin-status',sourceCommit:policy.commit,architectureVersion:V0_ARCHITECTURE_VERSION,
+        transport:'local-stdio',runtime:'deterministic-scheduler',modelInference:false,persistentMemory:false,
+        workerDispatch:false,reviewedRegistryConfigured:configured,tools:tools.map(t=>t.name),
+        permissions:{repositoryWrite:false,merge:false,externalActions:false,externalTransfer:false}};
+    }
+    if(name==='conscios_cognize')return {sourceCommit:policy.commit,...cognizeForPlugin(a)};
+    if(name==='conscios_experiment')return {sourceCommit:policy.commit,...compareWorkspacePolicies(a)};
     if(name==='amee_inspect'){
       if(!exact(a,[]))fail('Inspect does not accept a path or other arguments');
       const o=buildAmeeStudio({root});
@@ -91,7 +114,7 @@ export function handleMessage(m,service){
   if(!object(m)||m.jsonrpc!=='2.0'||typeof m.method!=='string')return {jsonrpc:'2.0',id:m?.id??null,error:{code:-32600,message:'Invalid request'}};
   if(!Object.hasOwn(m,'id'))return null;
   const reply=result=>({jsonrpc:'2.0',id:m.id,result});
-  if(m.method==='initialize')return reply({protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(m.params?.protocolVersion)?m.params.protocolVersion:'2025-11-25',capabilities:{tools:{listChanged:false}},serverInfo:{name:'amee-engineering',version:'0.9.0'}});
+  if(m.method==='initialize')return reply({protocolVersion:['2024-11-05','2025-03-26','2025-06-18','2025-11-25'].includes(m.params?.protocolVersion)?m.params.protocolVersion:'2025-11-25',capabilities:{tools:{listChanged:false}},serverInfo:{name:'conscios',version:'0.10.0'}});
   if(m.method==='ping')return reply({});
   if(m.method==='tools/list')return reply({tools});
   if(m.method==='tools/call'){
