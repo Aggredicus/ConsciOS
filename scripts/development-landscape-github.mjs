@@ -147,6 +147,8 @@ async function collectHistories(gh,repos,cap,chunk,maxBranches,allBranches){
       }
       while(stream.queue.length&&taken<chunk&&total<cap){
         const raw=stream.queue.shift();
+        // Consuming duplicate ancestry advances this finite queue even without a new SHA.
+        progressed=true;
         if(!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(raw.sha||'')){s.error='invalid commit identifier';break;}
         if(s.seen.has(raw.sha))continue;
         s.seen.add(raw.sha);s.loaded.push(raw);taken++;total++;progressed=true;
