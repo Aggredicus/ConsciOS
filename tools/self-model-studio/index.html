@@ -134,9 +134,7 @@ window.addEventListener('message',async e=>{const m=e.data;if(!m||m.type!=='CONS
 window.dispatchEvent(new CustomEvent('conscios:studio-ready',{detail:agentState()}));
 const embeddedGraph=parseEmbedded('graph-data'),embeddedHistory=parseEmbedded('history-data');if(embeddedGraph&&Array.isArray(embeddedGraph.nodes))setGraph(embeddedGraph);if(embeddedHistory?.kind==='conscios-temporal-graph-history'){state.history=embeddedHistory;state.historyCache.clear()}resize();if(state.nodes.length)fitView();setTimeout(()=>$('gestureHint').classList.add('hidden'),5200);updateTemporalUI();
 })();
-</script>
-
-<script>
+// AMEE dashboard isolated closure
 (()=>{'use strict';
 const $=id=>document.getElementById(id),dialog=$('ameeDialog');
 const allowedRoles=new Set(['Sensorium','GlobalWorkspace','WorldModel','SelfModel','Memory','Counterfactual','Metacognition','Homeostasis','Guardian','Executive','Expression','ObserverScientist','ScientificAuditor','WelfareAuditor']);
