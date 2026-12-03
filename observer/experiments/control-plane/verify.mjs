@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
 import {status,plan,compare,invoke} from '../../../scripts/conscios-control-plane.mjs';
 const s=status();
 assert.equal(s.authority,'proposal-only');
@@ -41,4 +44,20 @@ assert.throws(()=>compare({suite,observations:[observations[0],...observations.s
 assert.throws(()=>compare({suite,observations:[{...observations[0],kind:'reported'},...observations.slice(1)]}),/mix/);
 assert.throws(()=>compare({suite,observations:[{...observations[0],elapsedMs:-1},...observations.slice(1)]}),/metric/);
 assert.throws(()=>compare({suite,observations:[{...observations[0],mergeAuthorized:true},...observations.slice(1)]}),/Invalid observation/);
+const blocked=[row('task-1','A','blocked',100),row('task-1','C','pass',80),row('task-2','A','pass',50),row('task-2','C','blocked',5,true)];
+const b=compare({suite,observations:blocked}).comparisons[0];
+assert.equal(b.completedPairs,0);assert.equal(b.blockedPairs,2);assert.equal(b.improvements,0);assert.equal(b.regressions,0);
+assert.equal(b.baselinePassed,0);assert.equal(b.candidatePassed,0);assert.equal(b.candidateSecurityRegressions,1);
+assert.deepEqual(b.elapsedMs,{pairedCount:0,meanDelta:null});
+assert.equal(result.evidenceAdmission,'not-supported');
+assert.throws(()=>plan({...request,sourceCommit:'a'.repeat(64)}),/Exact sourceCommit/);
+const dirty=path.resolve('control-plane-test-'+crypto.randomUUID()+'.tmp');
+try{fs.writeFileSync(dirty,'fixture',{flag:'wx'});assert.throws(()=>plan(request),/Clean trusted checkout/);}finally{fs.rmSync(dirty,{force:true});}
+const schema=JSON.parse(fs.readFileSync(new URL('../../../schemas/engineering-control-plane.schema.json',import.meta.url),'utf8'));
+for(const [def,value] of [['statusResponse',s],['planResponse',p],['compareResponse',result]]){
+ const contract=schema.$defs[def];assert.deepEqual(Object.keys(value).sort(),[...contract.required].sort());
+ assert.equal(contract.properties.kind.const,value.kind);
+ assert.equal(contract.additionalProperties,false);
+}
+assert.ok(Object.values(schema.$defs.permissions.properties).every(v=>v.const===false));
 console.log('Control plane: pinned AMEE proposal, protected-path denial, bounded metadata, paired benchmark and no-authority fixture controls passed.');
