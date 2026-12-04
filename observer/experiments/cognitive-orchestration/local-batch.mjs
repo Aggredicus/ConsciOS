@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {status} from '../../../scripts/conscios-control-plane.mjs';
+import {privateDestination,writeArtifact} from '../../../scripts/development-landscape-integrity.mjs';
 import {sha256,evidencePayload} from '../../../scripts/amee-worker-jobs.mjs';
 import {prepareLocalBatch,preflightBatch,runLocalBatch,readOperatorBytes} from '../../../scripts/amee-cognitive-local-batch.mjs';
 
@@ -46,10 +47,20 @@ try{
   const unsafe=path.join(nested,'operator.json');
   fs.writeFileSync(unsafe,'{}',{mode:0o600});
   assert.throws(()=>readOperatorBytes(unsafe),/outside any Git worktree/);
+  const unsafeOutput=path.join(nested,'new-output.json');
+  const assertPrivateOutputRejected=output=>{
+   assert.throws(()=>privateDestination(output),/outside any Git worktree/);
+   assert.throws(()=>writeArtifact(output,{private:true},{privateOutput:true}),/outside any Git worktree/);
+   assert.equal(fs.existsSync(output),false);
+  };
+  assertPrivateOutputRejected(unsafeOutput);
   const ceiling=process.env.GIT_CEILING_DIRECTORIES;
   try{
-   process.env.GIT_CEILING_DIRECTORIES=nested;
-   assert.throws(()=>readOperatorBytes(unsafe),/outside any Git worktree/);
+   for(const ceilingDir of [other,nested]){
+    process.env.GIT_CEILING_DIRECTORIES=ceilingDir;
+    assert.throws(()=>readOperatorBytes(unsafe),/outside any Git worktree/);
+    assertPrivateOutputRejected(unsafeOutput);
+   }
   }finally{if(ceiling===undefined)delete process.env.GIT_CEILING_DIRECTORIES;else process.env.GIT_CEILING_DIRECTORIES=ceiling}
   const linked=path.join(dir,'linked-worktree');
   fs.mkdirSync(linked,{mode:0o700});
@@ -63,6 +74,23 @@ try{
   const bareInput=path.join(bare,'operator.json');
   fs.writeFileSync(bareInput,'{}',{mode:0o600});
   assert.throws(()=>readOperatorBytes(bareInput),/outside any Git worktree/);
+  assertPrivateOutputRejected(path.join(linked,'new-output.json'));
+  assertPrivateOutputRejected(path.join(bare,'new-output.json'));
+  const safeOutput=path.join(dir,'safe-output.json');
+  writeArtifact(safeOutput,{private:true},{privateOutput:true});
+  assert.equal(JSON.parse(readOperatorBytes(safeOutput)).private,true);
+  assert.equal(fs.statSync(safeOutput).mode&0o777,0o600);
+  assert.throws(()=>writeArtifact(safeOutput,{private:false},{privateOutput:true}),/new file/);
+  // A repository marker appearing during serialization must prevent publication.
+  const changed=path.join(dir,'changed-output-parent');
+  fs.mkdirSync(changed,{mode:0o700});
+  const changedOutput=path.join(changed,'output.json');
+  assert.throws(()=>writeArtifact(changedOutput,{toJSON(){
+   fs.mkdirSync(path.join(changed,'.git'));
+   return {private:true};
+  }},{privateOutput:true}),/outside any Git worktree/);
+  assert.equal(fs.existsSync(changedOutput),false);
+  assert.deepEqual(fs.readdirSync(changed),['.git']);
   const execution={dockerBinary:path.join(dir,'nonexistent-docker'),socketPath:path.join(dir,'nonexistent-socket'),approvals:prepared.jobSet.jobs.map(j=>({approval:{jobId:j.jobId,imageId:'sha256:'+'c'.repeat(64),configurationSha256:'d'.repeat(64),isolationSmokeTestSha256:sha256(bytes),allowProposalInference:true},smokeTestFile}))};
   const work=preflightBatch(prepared,execution);
   assert.equal(work.length,2);
