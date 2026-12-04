@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {prepareCognitiveJobs} from './amee-cognitive-orchestration.mjs';
 import {verifyModelApproval,runLocalModel} from './amee-local-worker.mjs';
 import {status} from './conscios-control-plane.mjs';
-import {privateDestination,writeArtifact} from './development-landscape-integrity.mjs';
+import {assertOutsideGitRepository,privateDestination,writeArtifact} from './development-landscape-integrity.mjs';
 
 const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
 const digest=b=>crypto.createHash('sha256').update(b).digest('hex');
@@ -18,14 +18,7 @@ export function readOperatorBytes(file,root=process.cwd()){
  if(parent!==path.dirname(full)||inside(checkout,full))throw Error('Operator file must be canonical and outside checkout');
  const dir=fs.statSync(parent);
  if(!dir.isDirectory()||dir.uid!==process.getuid()||(dir.mode&0o077)!==0)throw Error('Operator directory must be owner-only');
- // Reject Git administrative markers in every canonical ancestor, including
- // linked worktrees (.git file), nested repositories and bare repositories.
- // Unlike git discovery, this check cannot be disabled by GIT_CEILING_DIRECTORIES.
- for(let ancestor=parent;;ancestor=path.dirname(ancestor)){
-  const marker=entry=>{try{fs.lstatSync(path.join(ancestor,entry));return true}catch(e){if(e.code==='ENOENT')return false;throw e}};
-  if(marker('.git')||(marker('HEAD')&&marker('objects')&&marker('refs')))throw Error('Operator file must be outside any Git worktree or repository');
-  if(path.dirname(ancestor)===ancestor)break;
- }
+ assertOutsideGitRepository(parent);
  const fd=fs.openSync(full,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
  try{
   const st=fs.fstatSync(fd);
