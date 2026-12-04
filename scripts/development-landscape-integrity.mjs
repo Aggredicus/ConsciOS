@@ -17,6 +17,18 @@ export function evidenceDigest(artifact){
 export function checkEvidence(artifact){
   return typeof artifact.evidenceSha256==='string'&&artifact.evidenceSha256===evidenceDigest(artifact);
 }
+// Canonical ancestors, independent of Git discovery environment variables.
+// Conservatively reject repository markers, even malformed or dangling ones.
+// This is an operator-side guard, not a race-proof OS filesystem sandbox.
+export function assertOutsideGitRepository(directory){
+  const canonical=fs.realpathSync(directory);
+  if(canonical!==directory)throw Error('Private directory must be canonical');
+  for(let ancestor=canonical;;ancestor=path.dirname(ancestor)){
+    const marker=entry=>{try{fs.lstatSync(path.join(ancestor,entry));return true}catch(e){if(e.code==='ENOENT')return false;throw e}};
+    if(marker('.git')||(marker('HEAD')&&marker('objects')&&marker('refs')))throw Error('Private path must be outside any Git worktree or repository');
+    if(path.dirname(ancestor)===ancestor)break;
+  }
+}
 export function privateDestination(output,{cwd=process.cwd()}={}){
   if(process.platform==='win32'||typeof process.getuid!=='function')throw Error('Private export requires reviewed POSIX permissions; Windows ACL support is not implemented');
   const target=path.resolve(output),parent=fs.realpathSync(path.dirname(target));
@@ -25,10 +37,7 @@ export function privateDestination(output,{cwd=process.cwd()}={}){
   if(!st.isDirectory()||st.uid!==process.getuid()||(st.mode&0o077)!==0)throw Error('Private output requires an owner-only existing directory');
   const checkout=fs.realpathSync(execFileSync('git',['-C',cwd,'rev-parse','--show-toplevel'],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim());
   if(within(checkout,target))throw Error('Private output must be outside the collector checkout');
-  // Reject destinations inside any discoverable worktree.
-  let other=null;
-  try{other=execFileSync('git',['-C',parent,'rev-parse','--show-toplevel'],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();}catch{}
-  if(other)throw Error('Private output must be outside any Git worktree');
+  assertOutsideGitRepository(parent);
   if(fs.existsSync(target))throw Error('Private output must be a new file');
   return target;
 }
@@ -41,7 +50,11 @@ export function writeArtifact(output,artifact,{privateOutput=false,cwd=process.c
     fd=fs.openSync(tmp,'wx',0o600);
     fs.writeFileSync(fd,JSON.stringify(artifact,null,2)+'\n');fs.fsyncSync(fd);fs.closeSync(fd);fd=undefined;
     // Exclusive publish for private data. No replacement of existing names or symlinks.
-    if(privateOutput)fs.linkSync(tmp,target);else fs.renameSync(tmp,target);
+    if(privateOutput){
+      // Recheck the destination after serialization and immediately before publication.
+      if(privateDestination(target,{cwd})!==target)throw Error('Private destination changed');
+      fs.linkSync(tmp,target);
+    }else fs.renameSync(tmp,target);
   }finally{if(fd!==undefined)fs.closeSync(fd);fs.rmSync(tmp,{force:true});}
 }
 export class RequestBudget{
