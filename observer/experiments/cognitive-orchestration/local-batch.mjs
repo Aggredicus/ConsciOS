@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import {execFileSync} from 'node:child_process';
 import {status} from '../../../scripts/conscios-control-plane.mjs';
 import {sha256,evidencePayload} from '../../../scripts/amee-worker-jobs.mjs';
 import {prepareLocalBatch,preflightBatch,runLocalBatch,readOperatorBytes} from '../../../scripts/amee-cognitive-local-batch.mjs';
@@ -36,6 +37,32 @@ try{
   const smokeTestFile=path.join(dir,'smoke.txt'),bytes=Buffer.from('Synthetic isolation evidence; not a real smoke test');
   fs.writeFileSync(smokeTestFile,bytes,{mode:0o600});
   assert.deepEqual(readOperatorBytes(smokeTestFile),bytes);
+  // Independent Codex regression: owner-only inputs in another worktree must fail.
+  const other=path.join(dir,'other-repo');
+  fs.mkdirSync(other,{mode:0o700});
+  execFileSync('git',['init','-q',other]);
+  const nested=path.join(other,'private');
+  fs.mkdirSync(nested,{mode:0o700});
+  const unsafe=path.join(nested,'operator.json');
+  fs.writeFileSync(unsafe,'{}',{mode:0o600});
+  assert.throws(()=>readOperatorBytes(unsafe),/outside any Git worktree/);
+  const ceiling=process.env.GIT_CEILING_DIRECTORIES;
+  try{
+   process.env.GIT_CEILING_DIRECTORIES=nested;
+   assert.throws(()=>readOperatorBytes(unsafe),/outside any Git worktree/);
+  }finally{if(ceiling===undefined)delete process.env.GIT_CEILING_DIRECTORIES;else process.env.GIT_CEILING_DIRECTORIES=ceiling}
+  const linked=path.join(dir,'linked-worktree');
+  fs.mkdirSync(linked,{mode:0o700});
+  fs.writeFileSync(path.join(linked,'.git'),'gitdir: '+path.join(other,'.git')+'\n');
+  const linkedInput=path.join(linked,'operator.json');
+  fs.writeFileSync(linkedInput,'{}',{mode:0o600});
+  assert.throws(()=>readOperatorBytes(linkedInput),/outside any Git worktree/);
+  const bare=path.join(dir,'bare-repo');
+  execFileSync('git',['init','--bare','-q',bare]);
+  fs.chmodSync(bare,0o700);
+  const bareInput=path.join(bare,'operator.json');
+  fs.writeFileSync(bareInput,'{}',{mode:0o600});
+  assert.throws(()=>readOperatorBytes(bareInput),/outside any Git worktree/);
   const execution={dockerBinary:path.join(dir,'nonexistent-docker'),socketPath:path.join(dir,'nonexistent-socket'),approvals:prepared.jobSet.jobs.map(j=>({approval:{jobId:j.jobId,imageId:'sha256:'+'c'.repeat(64),configurationSha256:'d'.repeat(64),isolationSmokeTestSha256:sha256(bytes),allowProposalInference:true},smokeTestFile}))};
   const work=preflightBatch(prepared,execution);
   assert.equal(work.length,2);
@@ -56,5 +83,5 @@ try{
   assert.equal(halted.planned,2);assert.equal(halted.independentAcceptance,'not-run');
   assert.equal(halted.mergeAuthorized,false);assert.equal(halted.benchmarkAdmission,false);
  }
- console.log('Local cognitive batch: signed synthetic evidence, mandatory team, exact approvals, private artifact checks and fail-closed unavailable worker passed.');
+ console.log('Local cognitive batch: signed synthetic evidence, mandatory team, exact approvals, private artifact and cross-worktree checks and fail-closed unavailable worker passed.');
 }finally{fs.rmSync(dir,{recursive:true,force:true});}
