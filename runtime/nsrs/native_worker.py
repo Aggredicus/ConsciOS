@@ -63,23 +63,49 @@ def z3_backend(p):
 
 def pysat_backend(p):
     from pysat.solvers import Solver
-    if any((v["min"],v["max"]) != (0,1) for v in p["variables"]):
+    from pysat.card import CardEnc, EncType
+    if any(v["min"] < 0 or v["max"] > 1 for v in p["variables"]):
         return result("unknown",reason="boolean-domains-required")
     ids={v["name"]:i+1 for i,v in enumerate(p["variables"])}
-    clauses=[]
+    selectors={c["id"]:len(ids)+i+1 for i,c in enumerate(p["constraints"])}
+    top=len(ids)+len(selectors)
+    clauses=[[i,-i] for i in ids.values()]
+    clauses.extend([ids[v["name"]] if v["min"] else -ids[v["name"]]] for v in p["variables"] if v["min"]==v["max"])
     for c in p["constraints"]:
-        keys=list(c["terms"])
-        if len(keys)>12 or len(clauses)+2**len(keys)>50000:
+        terms={k:w for k,w in c["terms"].items() if w}
+        group=[]
+        if all(abs(w)==1 for w in terms.values()):
+            lits=[ids[k] if w>0 else -ids[k] for k,w in terms.items()]
+            bound=c["rhs"]+sum(w<0 for w in terms.values())
+            relations=("<=",">=") if c["op"]=="=" else (c["op"],)
+            for op in relations:
+                impossible=(op=="<=" and bound<0) or (op==">=" and bound>len(lits))
+                trivial=(op=="<=" and bound>=len(lits)) or (op==">=" and bound<=0)
+                if impossible:
+                    group.append([])
+                elif not trivial:
+                    encode=CardEnc.atmost if op=="<=" else CardEnc.atleast
+                    enc=encode(lits=lits,bound=bound,top_id=top,encoding=EncType.seqcounter)
+                    top=max(top,enc.nv)
+                    group.extend(enc.clauses)
+        else:
+            keys=list(terms)
+            if len(keys)>12 or len(clauses)+2**len(keys)>50000:
+                return result("unknown",reason="CNF-expansion-cap")
+            for bits in itertools.product((0,1),repeat=len(keys)):
+                a=dict(zip(keys,bits))
+                if not relation(linear(terms,a),c["op"],c["rhs"]):
+                    group.append([-ids[k] if a[k] else ids[k] for k in keys])
+        if len(clauses)+len(group)>50000 or top>50000:
             return result("unknown",reason="CNF-expansion-cap")
-        for bits in itertools.product((0,1),repeat=len(keys)):
-            a=dict(zip(keys,bits))
-            if not relation(linear(c["terms"],a),c["op"],c["rhs"]):
-                clauses.append([-ids[k] if a[k] else ids[k] for k in keys])
-    with Solver(name="g3",bootstrap_with=clauses+[[i,-i] for i in ids.values()]) as s:
+        clauses.extend([-selectors[c["id"]],*clause] for clause in group)
+    with Solver(name="g3",bootstrap_with=clauses) as s:
         s.conf_budget(100000)
-        status=s.solve_limited()
+        status=s.solve_limited(assumptions=list(selectors.values()))
         if status is None: return result("unknown")
-        if not status: return result("unsat")
+        if not status:
+            core=set(s.get_core() or [])
+            return result("unsat",core=[k for k,v in selectors.items() if v in core],coreIncludesImplicitDomains=True)
         positive=set(x for x in s.get_model() if x>0)
         return result("sat",{k:int(i in positive) for k,i in ids.items()},objectiveOptimized=False)
 
