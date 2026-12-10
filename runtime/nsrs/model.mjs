@@ -71,12 +71,14 @@ export function falsify(problem,property,limit=100000){
   const p=validate(problem);
   if(!property||!["<=",">=","="].includes(property.op))throw Error("invalid property");
   validate({...p,constraints:[property],objective:null});
+  const premise=reference({...p,objective:null},limit);
+  if(premise.status==="unsat")return {status:"inconsistent-premises"};
   const branches=property.op==="="?[[">=",property.rhs+1],["<=",property.rhs-1]]:property.op==="<="?[[">=",property.rhs+1]]:[["<=",property.rhs-1]];
   let unknown=false;
   const ids=new Set(p.constraints.map(c=>c.id));let id="negatedProperty",i=0;while(ids.has(id))id="negatedProperty"+(++i);
   for(const [op,rhs] of branches){let r;try{r=reference({...p,objective:null,constraints:[...p.constraints,{...property,id,op,rhs}]},limit);}catch(e){unknown=true;continue;}
     if(r.status==="sat")return {status:"counterexample",assignment:r.assignment};if(r.status!=="unsat")unknown=true;}
-  return {status:unknown?"unknown":"no-counterexample-in-model"};
+  return {status:unknown||premise.status!=="sat"?"unknown":"no-counterexample-in-model"};
 }
 
 export function advise(problem,backendResult){
