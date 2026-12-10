@@ -69,7 +69,7 @@ def pysat_backend(p):
     ids={v["name"]:i+1 for i,v in enumerate(p["variables"])}
     selectors={c["id"]:len(ids)+i+1 for i,c in enumerate(p["constraints"])}
     top=len(ids)+len(selectors)
-    clauses=[[i,-i] for i in ids.values()]
+    clauses=[[i,-i] for i in range(1,top+1)]
     clauses.extend([ids[v["name"]] if v["min"] else -ids[v["name"]]] for v in p["variables"] if v["min"]==v["max"])
     for c in p["constraints"]:
         terms={k:w for k,w in c["terms"].items() if w}
