@@ -8,7 +8,8 @@ import {compareFutures} from '../../cognition/counterfactual/nsrs-futures.mjs';
 
 const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
 const digest=p=>createHash('sha256').update(JSON.stringify(canonical(validate(p)))).digest('hex');
-const envelope=(p,r)=>({version:1,mode:'shadow',executionAuthority:false,problemSha256:digest(p),result:r});
+const requestDigest=x=>createHash('sha256').update(JSON.stringify(canonical(x))).digest('hex');
+const envelope=(p,r,request=p)=>({version:1,mode:'shadow',executionAuthority:false,problemSha256:digest(p),requestSha256:requestDigest(request),result:r});
 const modes=['reference','smtlib','minizinc','check','falsify','diagnose','futures','experts','amee','landscape'];
 
 // Bridge existing AMEE eligible candidates, never bypass a blocked selection.
@@ -18,6 +19,7 @@ function fromAmee(report,units,independentPairs){
   const ks=['memoryMiB','tokens','milliseconds'];
   if(report?.kind!=='amee-expert-selection'||report.authority!=='proposal-only'||report.selectionStatus!=='selected'||report.plan?.status!=='planned'||!Array.isArray(report.roles)||!Array.isArray(report.plan.activation?.implementationRoles)||!units||ks.some(k=>!Number.isSafeInteger(units[k])||units[k]<1))throw Error('invalid or blocked AMEE report');
   const roles=report.plan.activation.implementationRoles;
+  if(roles.length<1||roles.length>14||report.roles.length>14||report.roles.some(r=>!Array.isArray(r?.eligible)||r.eligible.length>64)||report.roles.reduce((n,r)=>n+r.eligible.length,0)>64)throw Error('AMEE bridge limits exceeded');
   if(report.roles.length!==roles.length||new Set(report.roles.map(r=>r.role)).size!==roles.length||report.roles.some(r=>!roles.includes(r.role)||!Array.isArray(r.eligible)))throw Error('incomplete AMEE roles');
   const integer=x=>Number.isSafeInteger(x)&&x>=0&&x<=1000000000;
   if(!report.budget||ks.some(k=>!integer(report.budget[k])))throw Error('invalid AMEE budget');
@@ -33,9 +35,18 @@ function fromAmee(report,units,independentPairs){
 function landscapeModel(candidates,weights){
   const metrics=['dependencyCycles','crossRepositoryEdges','lowConfidenceEdges','orphanNodes','maxDegree'];
   if(!Array.isArray(candidates)||candidates.length<1||candidates.length>64||!weights||Object.keys(weights).some(k=>!metrics.includes(k))||Object.values(weights).some(w=>!Number.isSafeInteger(w)||w<0||w>10)||!Object.values(weights).some(w=>w>0))throw Error('invalid landscape weights');
-  const seen=new Set();
+  const policyKeys={dependencyCycles:'maxDependencyCycleIncrease',crossRepositoryEdges:'maxCrossRepositoryEdgeIncrease',lowConfidenceEdges:'maxLowConfidenceEdgeIncrease',orphanNodes:'maxOrphanIncrease',maxDegree:'maxDegreeIncrease'};
+  const seen=new Set();let policyDigest=null,baselineDigest=null;
   const rows=candidates.map((c,i)=>{
     if(!c||typeof c.id!=='string'||!c.id.length||c.id.length>128||seen.has(c.id)||c.report?.kind!=='conscios-development-landscape-quality-comparison'||typeof c.report.pass!=='boolean'||!c.report.base?.sourceHash||!c.report.candidate?.sourceHash||!Array.isArray(c.report.checks)||!c.report.checks.length||c.report.pass!==c.report.checks.every(x=>x.pass===true)||metrics.some(k=>!Number.isSafeInteger(c.report.delta?.[k])||Math.abs(c.report.delta[k])>1000))throw Error('invalid landscape gate artifact');
+    const g=c.report;
+    if(!g.policy||typeof g.policy!=='object'||Array.isArray(g.policy)||Object.keys(g.policy).some(k=>!Object.values(policyKeys).includes(k))||Object.values(g.policy).some(v=>!Number.isSafeInteger(v)))throw Error('unsupported landscape policy');
+    const expected=metrics.filter(k=>Object.hasOwn(g.policy,policyKeys[k])).map(k=>({metric:k,delta:g.delta[k],maxIncrease:g.policy[policyKeys[k]],pass:g.delta[k]<=g.policy[policyKeys[k]]}));
+    if(!expected.length||g.checks.length!==expected.length||g.pass!==expected.every(x=>x.pass)||expected.some(e=>g.checks.filter(x=>x.metric===e.metric&&x.delta===e.delta&&x.maxIncrease===e.maxIncrease&&x.pass===e.pass).length!==1))throw Error('inconsistent landscape gate checks');
+    if(metrics.some(k=>!Number.isSafeInteger(g.base.metrics?.[k])||g.base.metrics[k]<0||!Number.isSafeInteger(g.candidate.metrics?.[k])||g.candidate.metrics[k]<0||g.candidate.metrics[k]-g.base.metrics[k]!==g.delta[k]))throw Error('inconsistent landscape metrics');
+    const pd=requestDigest(g.policy),bd=requestDigest(g.base);
+    if((policyDigest!==null&&policyDigest!==pd)||(baselineDigest!==null&&baselineDigest!==bd))throw Error('incomparable landscape policy or baseline');
+    policyDigest=pd;baselineDigest=bd;
     seen.add(c.id);
     const score=metrics.reduce((n,k)=>n+(weights[k]??0)*c.report.delta[k],0);
     if(Math.abs(score)>1000)throw Error('landscape score exceeds model bounds');
@@ -50,18 +61,18 @@ export function shadow(mode,input){
   if(!modes.includes(mode))throw Error('unknown mode');
   if(mode==='experts'||mode==='amee'||mode==='landscape'){
     const m=mode==='experts'?expertProblem(input):mode==='amee'?fromAmee(input.report,input.units,input.independentPairs):landscapeModel(input.candidates,input.weights);
-    return m.problem?{...m,analysis:envelope(m.problem,reference(m.problem))}:m;
+    return m.problem?{...m,analysis:envelope(m.problem,reference(m.problem),input)}:m;
   }
   const p=mode==='reference'||mode==='smtlib'||mode==='minizinc'?input:input.problem;
   if(mode==='reference')return envelope(p,reference(p));
   if(mode==='smtlib'||mode==='minizinc')return mode==='smtlib'?smtlib(p):minizinc(p);
   if(mode==='check'){
     if(input.result?.problemSha256!==digest(p))throw Error('result/problem digest mismatch');
-    return envelope(p,advise(p,input.result));
+    return envelope(p,advise(p,input.result),input);
   }
-  if(mode==='falsify')return envelope(p,falsify(p,input.property));
-  if(mode==='diagnose')return envelope(p,diagnose(p,reference));
-  return envelope(p,compareFutures(p,input.alternatives,reference));
+  if(mode==='falsify')return envelope(p,falsify(p,input.property),input);
+  if(mode==='diagnose')return envelope(p,diagnose(p,reference),input);
+  return envelope(p,compareFutures(p,input.alternatives,reference),input);
 }
 
 if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
