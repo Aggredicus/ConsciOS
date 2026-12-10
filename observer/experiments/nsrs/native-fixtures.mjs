@@ -9,6 +9,10 @@ export const nativeFixtures=[
   {id:'free-booleans',problem:p([v('a'),v('b')],[]),expected:'sat',boolean:true},
   {id:'constant-false',problem:p([v('a')],[c('falseConstraint',{a:0},'=',1)]),expected:'unsat',boolean:true},
   {id:'constant-true',problem:p([v('a')],[c('trueConstraint',{a:0},'=',0)]),expected:'sat',boolean:true},
+  {id:'fixed-boolean',problem:p([v('a',1,1),v('b')],[c('one',{a:1,b:1},'=',1)]),expected:'sat',boolean:true},
+  {id:'signed-cardinality',problem:p([v('a'),v('b')],[c('diff',{a:1,b:-1},'=',-1)]),expected:'sat',boolean:true},
+  {id:'wide-one-hot',problem:p(Array.from({length:13},(_,i)=>v('b'+i)),[c('one',Object.fromEntries(Array.from({length:13},(_,i)=>['b'+i,1])),'=',1)]),expected:'sat',boolean:true},
+  {id:'weighted-boolean',problem:p([v('a'),v('b')],[c('budget',{a:2,b:3},'<=',3)],{sense:'max',terms:{a:1,b:2}}),expected:'optimal',objective:2,boolean:true},
   {id:'fixed-integer',problem:p([v('x',-2,-2)],[c('negative',{x:-3},'=',6)]),expected:'sat',boolean:false},
   {id:'fixed-unsat',problem:p([v('x',-2,-2)],[c('negative',{x:-3},'=',5)]),expected:'unsat',boolean:false},
 ];
