@@ -1,7 +1,7 @@
 // Bounded finite-integer reasoning; advisory only. Browser-compatible, no imports.
 export function validate(input){
   const fail=()=>{throw Error("invalid NSRS problem")};
-  const exact=(o,keys)=>o&&typeof o==="object"&&!Array.isArray(o)&&Object.keys(o).every(k=>keys.includes(k));
+  const exact=(o,keys)=>o&&typeof o==="object"&&(Object.getPrototypeOf(o)===Object.prototype||Object.getPrototypeOf(o)===null)&&Object.keys(o).every(k=>keys.includes(k));
   const int=(x,max)=>Number.isSafeInteger(x)&&Math.abs(x)<=max;
   const name=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(x)&&!["__proto__","constructor","prototype"].includes(x);
   if(!exact(input,["version","variables","constraints","objective"])||input.version!==1||!Array.isArray(input.variables)||input.variables.length<1||input.variables.length>64||!Array.isArray(input.constraints)||input.constraints.length>128)fail();
@@ -35,6 +35,8 @@ export function reference(problem,limit=100000){
   const p=validate(problem);
   if(!Number.isSafeInteger(limit)||limit<1||limit>100000)throw Error("invalid enumeration cap");
   let space=1;for(const v of p.variables){space*=v.max-v.min+1;if(space>limit)return {status:"unknown",reason:"enumeration-cap",examined:0};}
+  const termWork=p.constraints.reduce((n,c)=>n+Object.keys(c.terms).length+1,0)+(p.objective?Object.keys(p.objective.terms).length+1:0)+p.variables.length;
+  if(space*termWork>10000000)return {status:"unknown",reason:"operation-cap",examined:0};
   let best=null,score=null,examined=0;const a=Object.create(null);
   function walk(i){if(i===p.variables.length){examined++;if(!p.constraints.every(c=>{const n=value(c.terms,a);return c.op==="="?n===c.rhs:c.op==="<="?n<=c.rhs:n>=c.rhs}))return;
     const q=p.objective?value(p.objective.terms,a):0;
@@ -71,7 +73,8 @@ export function falsify(problem,property,limit=100000){
   validate({...p,constraints:[property],objective:null});
   const branches=property.op==="="?[[">=",property.rhs+1],["<=",property.rhs-1]]:property.op==="<="?[[">=",property.rhs+1]]:[["<=",property.rhs-1]];
   let unknown=false;
-  for(const [op,rhs] of branches){let r;try{r=reference({...p,objective:null,constraints:[...p.constraints,{...property,op,rhs}]},limit);}catch(e){return {status:"unknown",reason:"invalid-negation"};}
+  const ids=new Set(p.constraints.map(c=>c.id));let id="negatedProperty",i=0;while(ids.has(id))id="negatedProperty"+(++i);
+  for(const [op,rhs] of branches){let r;try{r=reference({...p,objective:null,constraints:[...p.constraints,{...property,id,op,rhs}]},limit);}catch(e){unknown=true;continue;}
     if(r.status==="sat")return {status:"counterexample",assignment:r.assignment};if(r.status!=="unsat")unknown=true;}
   return {status:unknown?"unknown":"no-counterexample-in-model"};
 }
