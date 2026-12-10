@@ -1,0 +1,31 @@
+import {validate,reference,witness,advise,falsify,smtlib,minizinc} from '../../../runtime/nsrs/model.mjs';
+import {expertProblem} from '../../../cognition/executive/nsrs-experts.mjs';
+import {diagnose} from '../../../cognition/metacognition/nsrs-diagnostics.mjs';
+import {compareFutures} from '../../../cognition/counterfactual/nsrs-futures.mjs';
+function suite(){
+  let n=0;
+  const eq=(a,b)=>{n++;if(JSON.stringify(a)!==JSON.stringify(b))throw Error("assertion "+n+": "+JSON.stringify(a)+" != "+JSON.stringify(b));};
+  const throws=f=>{n++;try{f()}catch{return}throw Error("expected rejection "+n)};
+  const p={version:1,variables:[{name:"a",min:0,max:1},{name:"b",min:0,max:1}],constraints:[{id:"one",terms:{a:1,b:1},op:"=",rhs:1}],objective:{sense:"max",terms:{a:4,b:2}}};
+  const unsat={...p,constraints:[...p.constraints,{id:"two",terms:{a:1,b:1},op:">=",rhs:2},{id:"redundant",terms:{a:1},op:">=",rhs:0}]};
+  eq(reference(p).assignment,{a:1,b:0});eq(reference(p).objective,4);eq(reference({...p,objective:{sense:"min",terms:p.objective.terms}}).objective,2);
+  eq(reference(unsat).status,"unsat");eq(reference(p,2).status,"unknown");
+  eq(witness(p,{a:0,b:1}),true);eq(witness(p,{a:1,b:1}),false);eq(witness(p,{a:1,b:0,c:1}),false);
+  eq(advise(p,{status:"optimal",assignment:{a:0,b:1}}).referenceCorroborated,false);eq(advise(p,{status:"optimal",assignment:{a:1,b:0}}).referenceCorroborated,true);
+  eq(advise(p,{status:"unsat"}).referenceCorroborated,false);eq(advise(unsat,{status:"unsat"}).referenceCorroborated,true);
+  eq(advise(p,{status:"sat",assignment:{a:1,b:0}}).executionAuthority,false);
+  eq(falsify(p,{id:"claim",terms:{a:1},op:"=",rhs:1}).status,"counterexample");eq(falsify(p,{id:"claim",terms:{a:1,b:1},op:"=",rhs:1}).status,"no-counterexample-in-model");
+  eq(diagnose(unsat,reference).conflictingConstraintIds,["one","two"]);eq(diagnose(unsat,reference,{maxChecks:1}).subsetMinimal,false);
+  eq(compareFutures(p,[{id:"aFirst",assumptions:[{id:"requireA",terms:{a:1},op:"=",rhs:1}]},{id:"bFirst",assumptions:[{id:"requireB",terms:{b:1},op:"=",rhs:1}]}],reference).outcomes.map(o=>o.objective),[4,2]);
+  eq(smtlib(p).includes("(check-sat)"),true);eq(minizinc(p).includes("solve maximize"),true);
+  const neg={version:1,variables:[{name:"x",min:-2,max:2}],constraints:[{id:"neg",terms:{x:-1},op:">=",rhs:1}]};
+  eq(smtlib(neg).includes("(- 2)"),true);eq(reference(neg).assignment,{x:-2});
+  throws(()=>validate({...p,variables:[{name:"a);(exit)",min:0,max:1}]}));throws(()=>validate({...p,extra:true}));throws(()=>validate({...p,constraints:[...p.constraints,p.constraints[0]]}));
+  throws(()=>validate({...p,objective:{sense:"max",terms:{a:1.5}}}));throws(()=>reference(p,0));
+  const options=[{id:"a",identity:"shared",role:"Executive",score:4,memoryMiB:1,tokens:1,milliseconds:1},{id:"b",identity:"shared",role:"Guardian",score:9,memoryMiB:1,tokens:1,milliseconds:1},{id:"c",identity:"other",role:"Guardian",score:2,memoryMiB:1,tokens:1,milliseconds:1}];
+  const req={roles:["Executive","Guardian"],options,budget:{memoryMiB:3,tokens:3,milliseconds:3},independentPairs:[["Executive","Guardian"]]};
+  const plan=expertProblem(req);
+  eq(reference(plan.problem).assignment,{x0:1,x1:0,x2:1});eq(expertProblem({...req,options:options.slice(0,1)}).status,"blocked");eq(reference(expertProblem({...req,budget:{memoryMiB:1,tokens:3,milliseconds:3}}).problem).status,"unsat");
+  return n;
+}
+console.log(JSON.stringify({ok:true,assertions:suite(),mode:'synthetic-fixtures-only'}));
