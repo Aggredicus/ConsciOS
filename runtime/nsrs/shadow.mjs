@@ -1,0 +1,73 @@
+import {createHash} from 'node:crypto';
+import {validate,reference,smtlib,minizinc,falsify,advise} from './model.mjs';
+import {expertProblem} from '../../cognition/executive/nsrs-experts.mjs';
+import {diagnose} from '../../cognition/metacognition/nsrs-diagnostics.mjs';
+import {compareFutures} from '../../cognition/counterfactual/nsrs-futures.mjs';
+
+const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
+const digest=p=>createHash('sha256').update(JSON.stringify(canonical(validate(p)))).digest('hex');
+const envelope=(p,r)=>({version:1,mode:'shadow',executionAuthority:false,problemSha256:digest(p),result:r});
+const modes=['reference','smtlib','minizinc','check','falsify','diagnose','futures','experts','amee','landscape'];
+
+// Bridge existing AMEE eligible candidates, never bypass a blocked selection.
+// Conservative resource rounding and score quantization make this a different,
+// explicitly labeled experimental objective; no evidence is admitted here.
+function fromAmee(report,units,independentPairs){
+  const ks=['memoryMiB','tokens','milliseconds'];
+  if(report?.kind!=='amee-expert-selection'||report.authority!=='proposal-only'||report.selectionStatus!=='selected'||report.plan?.status!=='planned'||!Array.isArray(report.roles)||!Array.isArray(report.plan.activation?.implementationRoles)||!units||ks.some(k=>!Number.isSafeInteger(units[k])||units[k]<1))throw Error('invalid or blocked AMEE report');
+  const roles=report.plan.activation.implementationRoles;
+  if(report.roles.length!==roles.length||new Set(report.roles.map(r=>r.role)).size!==roles.length||report.roles.some(r=>!roles.includes(r.role)||!Array.isArray(r.eligible)))throw Error('incomplete AMEE roles');
+  const integer=x=>Number.isSafeInteger(x)&&x>=0&&x<=1000000000;
+  if(!report.budget||ks.some(k=>!integer(report.budget[k])))throw Error('invalid AMEE budget');
+  const options=report.roles.flatMap(r=>r.eligible.map(c=>{
+    if(c.role!==r.role||c.execution!=='local'||!Number.isSafeInteger(c.score)||c.score<0||c.score>1000000||ks.some(k=>!integer(c.estimate?.[k]))||[c.providerId,c.modelId].some(s=>typeof s!=='string'||!s.length))throw Error('invalid AMEE option');
+    return {id:c.profileId,role:r.role,identity:JSON.stringify([c.providerId,c.modelId]),score:Math.floor(c.score/1000),...Object.fromEntries(ks.map(k=>[k,Math.ceil(c.estimate[k]/units[k])]))};
+  }));
+  const budget=Object.fromEntries(ks.map(k=>[k,Math.floor(report.budget[k]/units[k])]));
+  return {...expertProblem({roles,options,budget,independentPairs}),resourceUnits:units,scoreScale:1000,independenceIdentity:'provider/model proxy, not verified reviewer independence',evidenceMode:report.evidenceMode??null};
+}
+
+// Existing landscape gate reports are candidate evidence, not permissions.
+function landscapeModel(candidates,weights){
+  const metrics=['dependencyCycles','crossRepositoryEdges','lowConfidenceEdges','orphanNodes','maxDegree'];
+  if(!Array.isArray(candidates)||candidates.length<1||candidates.length>64||!weights||Object.keys(weights).some(k=>!metrics.includes(k))||Object.values(weights).some(w=>!Number.isSafeInteger(w)||w<0||w>10)||!Object.values(weights).some(w=>w>0))throw Error('invalid landscape weights');
+  const seen=new Set();
+  const rows=candidates.map((c,i)=>{
+    if(!c||typeof c.id!=='string'||!c.id.length||c.id.length>128||seen.has(c.id)||c.report?.kind!=='conscios-development-landscape-quality-comparison'||typeof c.report.pass!=='boolean'||!c.report.base?.sourceHash||!c.report.candidate?.sourceHash||!Array.isArray(c.report.checks)||!c.report.checks.length||c.report.pass!==c.report.checks.every(x=>x.pass===true)||metrics.some(k=>!Number.isSafeInteger(c.report.delta?.[k])||Math.abs(c.report.delta[k])>1000))throw Error('invalid landscape gate artifact');
+    seen.add(c.id);
+    const score=metrics.reduce((n,k)=>n+(weights[k]??0)*c.report.delta[k],0);
+    if(Math.abs(score)>1000)throw Error('landscape score exceeds model bounds');
+    return {id:c.id,name:'f'+i,score,pass:c.report.pass,baseHash:c.report.base.sourceHash,candidateHash:c.report.candidate.sourceHash};
+  });
+  if(new Set(rows.map(r=>r.baseHash)).size!==1)throw Error('incomparable landscape baselines');
+  const p={version:1,variables:rows.map(r=>({name:r.name,min:0,max:r.pass?1:0})),constraints:[{id:'choose',terms:Object.fromEntries(rows.map(r=>[r.name,1])),op:'=',rhs:1}],objective:{sense:'min',terms:Object.fromEntries(rows.map(r=>[r.name,r.score]))}};
+  return {problem:p,candidates:rows,mode:'shadow',executionAuthority:false,artifactTrust:'caller-supplied; independently authenticate gate reports'};
+}
+
+export function shadow(mode,input){
+  if(!modes.includes(mode))throw Error('unknown mode');
+  if(mode==='experts'||mode==='amee'||mode==='landscape'){
+    const m=mode==='experts'?expertProblem(input):mode==='amee'?fromAmee(input.report,input.units,input.independentPairs):landscapeModel(input.candidates,input.weights);
+    return m.problem?{...m,analysis:envelope(m.problem,reference(m.problem))}:m;
+  }
+  const p=mode==='reference'||mode==='smtlib'||mode==='minizinc'?input:input.problem;
+  if(mode==='reference')return envelope(p,reference(p));
+  if(mode==='smtlib'||mode==='minizinc')return mode==='smtlib'?smtlib(p):minizinc(p);
+  if(mode==='check'){
+    if(input.result?.problemSha256!==digest(p))throw Error('result/problem digest mismatch');
+    return envelope(p,advise(p,input.result));
+  }
+  if(mode==='falsify')return envelope(p,falsify(p,input.property));
+  if(mode==='diagnose')return envelope(p,diagnose(p,reference));
+  return envelope(p,compareFutures(p,input.alternatives,reference));
+}
+
+if(process.argv[1]&&import.meta.url===new URL('file://'+process.argv[1]).href){
+  try {
+    if(process.argv.length!==3)throw Error('usage: node runtime/nsrs/shadow.mjs MODE < input.json');
+    const chunks=[];let size=0;
+    for await(const chunk of process.stdin){size+=chunk.length;if(size>262144)throw Error('input cap');chunks.push(chunk);}
+    const output=shadow(process.argv[2],JSON.parse(Buffer.concat(chunks).toString('utf8')));
+    process.stdout.write(typeof output==='string'?output:JSON.stringify(output,null,2)+'\n');
+  } catch(e){process.stderr.write('NSRS rejected request: '+String(e.message).slice(0,200)+'\n');process.exitCode=2;}
+}
