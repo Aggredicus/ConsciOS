@@ -5,12 +5,14 @@ import {validate,reference,smtlib,minizinc,falsify,advise} from './model.mjs';
 import {expertProblem} from '../../cognition/executive/nsrs-experts.mjs';
 import {diagnose} from '../../cognition/metacognition/nsrs-diagnostics.mjs';
 import {compareFutures} from '../../cognition/counterfactual/nsrs-futures.mjs';
+import {assessWorldClaims} from '../../cognition/world-model/nsrs-claims.mjs';
+import {assessSelfCapabilities} from '../../cognition/self-model/nsrs-capabilities.mjs';
 
 const canonical=x=>Array.isArray(x)?x.map(canonical):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonical(x[k])])):x;
 const digest=p=>createHash('sha256').update(JSON.stringify(canonical(validate(p)))).digest('hex');
 const requestDigest=x=>createHash('sha256').update(JSON.stringify(canonical(x))).digest('hex');
 const envelope=(p,r,request=p)=>({version:1,mode:'shadow',executionAuthority:false,problemSha256:digest(p),requestSha256:requestDigest(request),result:r});
-const modes=['reference','smtlib','minizinc','check','falsify','diagnose','futures','experts','amee','landscape'];
+const modes=['reference','smtlib','minizinc','check','falsify','diagnose','futures','experts','amee','landscape','world','self','cycle'];
 
 // Bridge existing AMEE eligible candidates, never bypass a blocked selection.
 // Conservative resource rounding and score quantization make this a different,
@@ -65,6 +67,18 @@ export function shadow(mode,input){
   }
   const p=mode==='reference'||mode==='smtlib'||mode==='minizinc'?input:input.problem;
   if(mode==='reference')return envelope(p,reference(p));
+  if(mode==='world'||mode==='self'){
+    const assess=mode==='world'?assessWorldClaims:assessSelfCapabilities;
+    return envelope(p,assess({problem:p,claims:input.claims},{solve:reference,searchCounterexample:falsify}),input);
+  }
+  if(mode==='cycle'){
+    // Optional shadow observer only: separate data inputs, no shared mutable cognitive state.
+    if(!input.world||!input.self||!input.planning)throw Error('separate world, self and planning models required');
+    const world=shadow('world',input.world),self=shadow('self',input.self);
+    const futures=shadow('futures',input.planning);
+    const contradictions={world:shadow('diagnose',{problem:input.world.problem}),self:shadow('diagnose',{problem:input.self.problem}),planning:shadow('diagnose',{problem:input.planning.problem})};
+    return {version:1,mode:'shadow',executionAuthority:false,requestSha256:requestDigest(input),world,self,futures,contradictions,guardianDisposition:'not-evaluated',selectedAction:null,liveStateChanged:false};
+  }
   if(mode==='smtlib'||mode==='minizinc')return mode==='smtlib'?smtlib(p):minizinc(p);
   if(mode==='check'){
     if(input.result?.problemSha256!==digest(p))throw Error('result/problem digest mismatch');
