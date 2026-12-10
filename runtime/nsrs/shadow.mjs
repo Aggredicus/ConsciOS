@@ -1,4 +1,6 @@
 import {createHash} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {resolve} from 'node:path';
 import {validate,reference,smtlib,minizinc,falsify,advise} from './model.mjs';
 import {expertProblem} from '../../cognition/executive/nsrs-experts.mjs';
 import {diagnose} from '../../cognition/metacognition/nsrs-diagnostics.mjs';
@@ -62,7 +64,7 @@ export function shadow(mode,input){
   return envelope(p,compareFutures(p,input.alternatives,reference));
 }
 
-if(process.argv[1]&&import.meta.url===new URL('file://'+process.argv[1]).href){
+if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
   try {
     if(process.argv.length!==3)throw Error('usage: node runtime/nsrs/shadow.mjs MODE < input.json');
     const chunks=[];let size=0;
