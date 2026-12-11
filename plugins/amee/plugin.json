@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "amee-engineering",
+  "version": "0.9.0",
+  "description": "Ownership-constrained software engineering planning and independent review with AMEE.",
+  "repository": "https://github.com/Aggredicus/ConsciOS",
+  "extensions": {
+    "com.openai": {
+      "requires_local_executor": true,
+      "interface": {
+        "displayName": "AMEE Engineering"
+      }
+    }
+  }
+}
