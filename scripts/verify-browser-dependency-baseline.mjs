@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 const require=createRequire(import.meta.url);
-export const BASELINE=Object.freeze({platform:'linux',arch:'x64',osId:'ubuntu',osVersion:'24.04',nodeMajor:22,playwright:'1.66.0',playwrightCore:'1.66.0'});
+export const BASELINE=Object.freeze({platform:'linux',arch:'x64',osId:'ubuntu',osVersion:'26.04',nodeVersion:'22.24.0',playwright:'1.66.0',playwrightCore:'1.66.0'});
 export function assessBaseline(observed){
  const differences=Object.keys(BASELINE).filter(k=>observed?.[k]!==BASELINE[k]);
  return {passed:differences.length===0,differences};
@@ -18,7 +18,7 @@ export function parseOsRelease(text){
 }
 async function main(){
  const os=parseOsRelease(readFileSync('/etc/os-release','utf8'));
- const observed={platform:process.platform,arch:process.arch,...os,nodeMajor:Number(process.versions.node.split('.')[0]),
+ const observed={platform:process.platform,arch:process.arch,...os,nodeVersion:process.versions.node,
   playwright:require('playwright/package.json').version,playwrightCore:require('playwright-core/package.json').version};
  const assessment=assessBaseline(observed);
  console.log('BROWSER_DEPENDENCY_BASELINE '+JSON.stringify({expected:BASELINE,observed,node:process.versions.node,assessment}));
