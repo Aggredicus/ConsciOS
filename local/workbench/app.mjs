@@ -163,7 +163,7 @@ try{
   state.provider=provider.modelId?provider:null;
   tone($('runtimeStatus'),'exo connected.','ok');setHeader(providerLabel(),state.provider?'ok':'warn');
   save();return capabilities;
-}finally{setBusy(false)}
+}catch(e){disconnectExo();throw e}finally{setBusy(false)}
 }
 function resizePrompt(){
 const el=$('prompt');el.style.height='auto';el.style.height=`${Math.min(180,Math.max(44,el.scrollHeight))}px`;
@@ -201,7 +201,7 @@ button.addEventListener('keydown',event=>{
 });
 });
 $('chooseBrowser').addEventListener('click',()=>chooseProvider('browser',state.browserProvider));
-$('chooseExo').addEventListener('click',()=>chooseProvider('exo',state.exoProvider));
+$('chooseExo').addEventListener('click',()=>chooseProvider('exo',state.exoProvider?.modelId?state.exoProvider:null));
 $('loadBrowser').addEventListener('click',()=>loadBrowser().catch(error=>{journal?.error('model-load',error?.message||error);tone($('browserStatus'),String(error?.message||error),'bad');setHeader('error','bad');$('loadBrowser').disabled=false}));
 $('connectExo').addEventListener('click',()=>connectExo().catch(error=>{tone($('exoStatus'),String(error?.message||error),'bad');setHeader('exo offline','bad')}));
 $('exoEndpoint').addEventListener('change',async()=>{if(state.busy||state.exoProvider?.busy){$('exoEndpoint').value=state.exoProvider?.endpoint||saved.exoEndpoint||'';return}disconnectExo();try{const runtime=await exoRuntime(),endpoint=runtime.normalizeExoEndpoint($('exoEndpoint').value);$('exoEndpoint').value=endpoint;$('openExo').href=endpoint;tone($('exoStatus'),'Address changed. Connect again.','warn');save()}catch(error){$('openExo').removeAttribute('href');tone($('exoStatus'),String(error?.message||error),'bad')}});
