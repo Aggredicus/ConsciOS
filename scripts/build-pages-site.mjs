@@ -91,7 +91,7 @@ export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX
   const rawBytes=await dirSize(outRoot);
   // Preserve the existing deployment cap. Optimize emitted ESM only when required;
   // never modify source, bundle modules, remove diagnostics or raise the budget.
-  let optimized=false;
+  let optimized=false,secondPass=false;
   if(rawBytes>maxBytes){
     const modules=[...seen].filter(rel=>rel.endsWith('.mjs')).sort();
     if(!modules.length)throw Error('No JavaScript modules available for footprint optimization');
@@ -105,6 +105,20 @@ export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX
     const css=path.join(outRoot,'local/workbench/app.css');
     execFileSync('npm',['exec','--yes','--package=esbuild@'+version,'--','esbuild',css,'--minify','--legal-comments=inline','--outfile='+css,'--allow-overwrite','--log-level=warning'],{cwd:root,stdio:'inherit',timeout:120000});
     optimized=true;
+    // Preserve module paths, public exports, legal comments and the existing
+    // hard caps. Only try a second minifier when the first cannot fit.
+    if(await dirSize(outRoot)>maxBytes){
+      const compressScript=`
+        const fs=require('node:fs'),{execFileSync}=require('node:child_process');
+        for(const file of process.argv.slice(1)){
+          const before=fs.readFileSync(file);
+          const after=execFileSync('terser',[file,'--module','--compress','passes=3','--mangle','--comments','all'],{maxBuffer:2*1024*1024});
+          if(after.length<before.length)fs.writeFileSync(file,after);
+        }
+      `;
+      execFileSync('npm',['exec','--yes','--package=terser@5.39.0','--','node','-e',compressScript,...modules.map(rel=>path.join(outRoot,rel))],{cwd:root,stdio:'inherit',timeout:120000});
+      secondPass=true;
+    }
   }
   const totalBytes=await dirSize(outRoot);
   const files=[];
@@ -120,7 +134,7 @@ export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX
   if(forbidden.length)throw new Error(`Compact Pages closure pulled legacy UI code: ${forbidden.map(file=>file.path).join(', ')}`);
   const initialBytes=files.filter(file=>initialFiles.has(file.path)).reduce((sum,file)=>sum+file.bytes,0);
   if(initialBytes>MAX_INITIAL_BYTES)throw new Error(`Initial app shell ${initialBytes} bytes exceeds budget ${MAX_INITIAL_BYTES}`);
-  const report={format:'conscios-pages-footprint/v1',rawBytes,optimized,optimizer:optimized?'esbuild@0.25.12':null,totalBytes,maxBytes:Number.isFinite(maxBytes)?maxBytes:null,initialBytes,maxInitialBytes:MAX_INITIAL_BYTES,fileCount:files.length,files};
+  const report={format:'conscios-pages-footprint/v1',rawBytes,optimized,optimizer:secondPass?'esbuild@0.25.12 + terser@5.39.0':optimized?'esbuild@0.25.12':null,totalBytes,maxBytes:Number.isFinite(maxBytes)?maxBytes:null,initialBytes,maxInitialBytes:MAX_INITIAL_BYTES,fileCount:files.length,files};
   if(totalBytes>maxBytes)throw new Error(`Pages footprint ${totalBytes} bytes exceeds budget ${maxBytes}`);
   return report;
 }
