@@ -134,7 +134,7 @@ async function loadBrowser(){
     });
     $('browserBackend').textContent=loaded.execution.reason;
     state.loadedModelId=modelId;state.browserProvider=loaded.provider;state.provider=loaded.provider;state.providerKind='browser';
-    tone($('browserStatus'),`${loaded.manifest.label} ready on ${loaded.execution.device} · local runtime.`,'ok');
+    tone($('browserStatus'),`${loaded.manifest.label} ready on ${loaded.execution.device} · ${loaded.provider.provenance().weightSource==='cached-model'?'cached weights':'local runtime'}.`,'ok');
     tone($('runtimeStatus'),'Worker ready.','ok');setHeader(providerLabel(),'ok');save();
   }finally{$('loadBrowser').disabled=false;$('browserModel').disabled=false;$('chooseBrowser').disabled=false;$('chooseExo').disabled=false;$('connectExo').disabled=false}
 }
