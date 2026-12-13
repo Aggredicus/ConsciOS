@@ -8,7 +8,7 @@ export function conversationInput(state,limits,safeId){
   let selected=last?.role==='user'?[last]:[],used=selected.length?encoder.encode(last.content).byteLength:0;
   if(used>maxBytes)throw Error('CONSCIOS_CONTEXT_LIMIT: newest message exceeds configured byte limit. Increase the limit or shorten the message.');
   for(let i=source.length-2;i>0&&selected.length+2<=maxMessages;i-=2){
-    const user=source[i-1],assistant=source[i];if(user?.role!=='user'||assistant?.role!=='assistant')break;
+    const user=source[i-1],assistant=source[i];if(user?.role!=='user'||assistant?.role!=='assistant'||assistant.provider==='system')break;
     const pairBytes=encoder.encode(user.content).byteLength+encoder.encode(assistant.content).byteLength;
     if(used+pairBytes>maxBytes)break;selected=[user,assistant,...selected];used+=pairBytes;
   }
