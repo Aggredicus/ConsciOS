@@ -12,7 +12,7 @@ export async function loadGgufProvider({modelId,ggufContext=2048,onProgress=()=>
  const engine=new Wllama({default:cdn+'wasm/wllama.wasm'},{parallelDownloads:1});
  const started=clock(),url='https://huggingface.co/'+m.model+'/resolve/'+m.revision+'/'+m.file;
  try{
- await engine.loadModelFromUrl(url,{n_ctx:ggufContext,n_gpu_layers:0,n_threads:scope.crossOriginIsolated?Math.min(4,scope.navigator.hardwareConcurrency||2):1,connections:2,progressCallback:({loaded,total})=>onProgress({file:m.file,loaded,total,progress:total>0?loaded/total*100:null})});
+ await engine.loadModelFromUrl(url,{useCache:true,n_ctx:ggufContext,n_gpu_layers:0,n_threads:scope.crossOriginIsolated?Math.min(4,scope.navigator.hardwareConcurrency||2):1,connections:2,progressCallback:({loaded,total})=>onProgress({file:m.file,loaded,total,progress:total>0?loaded/total*100:null})});
  if(!engine.isModelLoaded())throw Error('GGUF runtime did not report a loaded model');
  }catch(e){await engine.exit().catch(()=>{});throw e}
  let closed=false,controller=null;
