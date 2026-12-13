@@ -81,7 +81,23 @@ async function run(m){
  const second=await evaluate("({text:[...document.querySelectorAll('.msg.assistant .bubble')].at(-1)?.textContent,provenance:JSON.parse(localStorage.getItem('conscios-lite-v1')||'{}').lastProvenance})");
  assert.ok(second.text&&!/^Runtime error:|^Stopped\.$/.test(second.text));assert.notEqual(second.provenance?.requestId,result.provenance.requestId);assert.equal(second.provenance?.provider?.modelId,m.model);
  receipt.correction={output:second.text,correct:/^43[.!]?$/.test(second.text.trim()),changed:second.text!==result.text,elapsedMs:second.provenance.timing.elapsedMs};receipt.performance=perf;
- console.log('REAL_MODEL_CORRECTION '+JSON.stringify(receipt.correction));return receipt;
+ console.log('REAL_MODEL_CORRECTION '+JSON.stringify(receipt.correction));
+ // Actual browser settings/clear/reload controls. Interruption marker is an explicitly controlled fixture.
+ const settings=await evaluate("(()=>{const old=window.confirm;window.confirm=()=>true;try{document.querySelector('[data-tab=runtime]').click();document.getElementById('resource-inputTokens').value='1024';document.getElementById('resource-outputTokens').value='256';document.getElementById('applyResources').click();return JSON.parse(localStorage.getItem('conscios-resource-settings-v1'))}finally{window.confirm=old}})()");
+ assert.equal(settings.inputTokens,1024);assert.equal(settings.outputTokens,256);
+ const before=await evaluate("JSON.parse(localStorage.getItem('conscios-lite-v1')).messages.length");
+ const rejected=await evaluate("(()=>{const old=window.confirm;window.confirm=()=>false;try{document.getElementById('clearChat').click();return JSON.parse(localStorage.getItem('conscios-lite-v1')).messages.length}finally{window.confirm=old}})()");
+ assert.equal(rejected,before);
+ const exported=await evaluate("(async()=>{let blob;const old=URL.createObjectURL,click=HTMLAnchorElement.prototype.click;URL.createObjectURL=b=>{blob=b;return old.call(URL,b)};HTMLAnchorElement.prototype.click=function(){};try{document.getElementById('exportSession').click();return JSON.parse(await blob.text())}finally{URL.createObjectURL=old;HTMLAnchorElement.prototype.click=click}})()");
+ assert.equal(exported.format,'conscios-session-log/v1');assert.equal(exported.conversation.length,before);assert.equal(exported.lastProvenance.provider.modelId,m.model);
+ const cleared=await evaluate("(()=>{const old=window.confirm;window.confirm=()=>true;try{document.getElementById('clearChat').click();return JSON.parse(localStorage.getItem('conscios-lite-v1'))}finally{window.confirm=old}})()");
+ assert.equal(cleared.messages.length,0);assert.equal(cleared.lastProvenance,null);
+ await evaluate("(()=>{const s=JSON.parse(localStorage.getItem('conscios-lite-v1'));s.messages=[{role:'user',content:'Controlled interruption marker'}];localStorage.setItem('conscios-lite-v1',JSON.stringify(s));const j=JSON.parse(localStorage.getItem('conscios-diagnostics-v1'));j.pending={requestId:'controlled-reload-fixture',model:'fixture',selectedBytes:30};localStorage.setItem('conscios-diagnostics-v1',JSON.stringify(j))})()");
+ const oldOrigin=await evaluate('performance.timeOrigin');await cdp('Page.reload');
+ await until(()=>evaluate("performance.timeOrigin!=="+JSON.stringify(oldOrigin)+"&&performance.getEntriesByName('conscios-catalog-ready').length>0"),20000,'recovery reload');
+ const recovered=await evaluate("({journal:JSON.parse(localStorage.getItem('conscios-diagnostics-v1')),session:JSON.parse(localStorage.getItem('conscios-lite-v1')),settings:JSON.parse(localStorage.getItem('conscios-resource-settings-v1')),retry:!!document.getElementById('retryUnfinished')})");
+ assert.equal(recovered.journal.pending,null);assert.ok(recovered.journal.errors.some(e=>e.kind==='interrupted-session'));assert.equal(recovered.session.messages[0].content,'Controlled interruption marker');assert.equal(recovered.settings.inputTokens,1024);assert.ok(recovered.retry);
+ console.log('SESSION_UI_RECEIPT '+JSON.stringify({actualBrowser:true,settingsPersisted:true,clearCancelPreserved:true,clearConfirmed:true,exportBlobVerified:true,recoveryFromControlledMarker:true,actualCrash:false}));return receipt;
  }finally{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('Browser closed'))}pending.clear();ws?.close();child.kill('SIGTERM');await new Promise(ok=>{if(child.exitCode!==null||child.signalCode!==null)ok();else{child.once('exit',ok);setTimeout(()=>{child.kill('SIGKILL');ok()},2000).unref()}});rmSync(dir,{recursive:true,force:true})}
 }
 try{
