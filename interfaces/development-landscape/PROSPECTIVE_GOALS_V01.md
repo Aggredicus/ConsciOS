@@ -1,0 +1,7 @@
+# Prospective self ledger v0.1
+
+Shadow-only, proposal-only. A goal records a claimed baseline observation, a desired measurable target, directional improvement, hypothesis, falsification criterion, risk and proposed owner. Each observation names an exact source commit, metric/unit/condition, value, evidence ID and receipt digest. The ledger checks shape, matching conditions, duplicate references and finite comparisons; it retains failures. A reported target met is not a verified improvement.
+
+The pure Node module cognition/self-model/prospective-goals.mjs returns new ledgers without mutating prior records. Export/import supports explicit operator-managed persistence, bounded to 128 events and 1 MiB serialized input/output. Events have a SHA-256 chain; a trusted externally retained head can detect unexpected rollback. A hash chain alone neither authenticates an author nor proves evidence true; a hostile author can recompute an entire chain. No automatic storage, network, execution, goal approval, policy modification or merge is provided. Keep private evidence outside Git.
+
+Next: independent receipt authentication and measured baseline validation, explicit proposal review, read-only context integration and human-approved AMEE candidate evaluation. Separate the current observed state from the proposed future and record post-integration measured outcomes. Do not optimize human-likeness or claim consciousness from a score. No autonomous self-modification. Observer tests use synthetic inputs only.

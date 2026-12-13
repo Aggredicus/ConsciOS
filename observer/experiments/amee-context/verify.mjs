@@ -102,3 +102,5 @@ try{
   }
   console.log('AMEE pinned context, isolation, stale-content and path negative controls passed.');
 }finally{fs.rmSync(temp,{recursive:true,force:true})}
+
+await import('./verify-prospective-goals.mjs');
