@@ -29,6 +29,7 @@ export async function inspectModelCache({scope=globalThis,importGGUF=defaultImpo
 }
 export function mountModelCache({state,lock,onUnloaded,log}){
  const doc=document,$=id=>doc.getElementById(id),anchor=$('browserStatus'),section=doc.createElement('details');section.innerHTML='<summary>Model cache</summary><p class="small muted">Model files are reused automatically on this browser and site. Loading into RAM still takes time. Cache storage is not guaranteed; another site or private browser uses a separate cache. No conversation or diagnostic logs are removed.</p>';
+ const only=doc.createElement('label');only.innerHTML='<input id="modelCacheOnly" type="checkbox"> Cache-only loading (no missing model weight downloads)';section.append(only);
  const status=doc.createElement('p');status.id='modelCacheStatus';status.className='small';status.setAttribute('role','status');
  const size=n=>Number.isFinite(n)?(n/1e9).toFixed(2)+' GB':'unknown';
  const show=r=>{status.textContent='ONNX: '+(r.onnx.status==='observed'?r.onnx.files+' recognized files':r.onnx.status)+' · GGUF: '+(r.gguf.status==='observed'?r.gguf.files+' recognized files ('+size(r.gguf.bytes)+')':r.gguf.status)+' · Site storage: '+size(r.originUsageBytes)+' / '+size(r.originQuotaBytes)+' · Persistent storage: '+(r.persistent===true?'granted':r.persistent===false?'not granted':'unknown')+'. File presence does not guarantee a complete model.'+(r.errors.length?' '+r.errors.join('; '):'');status.dataset.result=JSON.stringify(r)};
