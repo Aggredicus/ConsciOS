@@ -1,10 +1,8 @@
 import {detectBrowserAICapabilities,chooseBrowserExecution} from '../../runtime/models/browser-capabilities.mjs';
 import {getCompactModel} from '../../runtime/models/compact-models.mjs';
 import {createBrowserTransformersHost} from '../../runtime/models/browser-transformers-host.mjs';
-
-const instruction='Answer the current user message directly using only the visible conversation and declared context. Return only the final answer; do not expose chain-of-thought. Do not claim hidden access, credentials, repository access, or external authority.';
+const instruction='Answer the current user using only visible conversation and declared context. Return only the final answer. Do not claim hidden access, credentials, or external authority.';
 let host=null,manifest=null,execution=null,capabilities=null,activeRequest=null;
-
 const safeProgress=event=>({
   phase:event?.phase??null,status:event?.status??null,file:event?.file??null,name:event?.name??null,
   progress:Number.isFinite(Number(event?.progress))?Number(event.progress):null,
@@ -13,7 +11,7 @@ const safeProgress=event=>({
 });
 const provider=()=>{const p=host?.provenance?.()??{};return {kind:'browser-transformers-local',name:manifest?.label??'Browser local model',modelId:p.modelId??manifest?.model??'unloaded',revision:p.revision??manifest?.revision??null,runtime:p.runtime??'Transformers.js worker',device:p.device??execution?.device??'unknown',dtype:p.dtype??execution?.dtype??'unknown',inferenceLocation:'browser-dedicated-worker',executionThread:'dedicated-worker',remoteInference:false,hiddenState:'none'}};
 const send=(type,requestId,payload={})=>self.postMessage({type,requestId,...payload});
-const fail=(requestId,error)=>send('error',requestId,{message:String(error?.message||error),stack:typeof error?.stack==='string'?error.stack:null});
+const fail=(requestId,error)=>send('error',requestId,{message:String(error?.message||error),stack:null});
 const stripThinking=text=>String(text??'').replace(/<think>[\s\S]*?(?:<\/think>|$)/gi,'').replace(/<\/?think>/gi,'');
 function visibleStream(onText,governor){
   let raw='',sent=0;
@@ -35,7 +33,6 @@ function leaseGovernor(p={}){
     if(used>=hard&&!denied){events.push({atEstimatedTokens:used,decision:'deny-hard-limit',amount:0});denied=true}
   },snapshot(){return {policy:p.policy??'adaptive-lease-v1',initialLease:initial,finalLease:lease,hardLimit:hard,events}}};
 }
-
 async function load(requestId,modelId){
   const next=getCompactModel(modelId);if(!next)throw new Error('Select a browser model.');
   capabilities=await detectBrowserAICapabilities(globalThis);
@@ -48,7 +45,6 @@ async function load(requestId,modelId){
   host=candidate;manifest=next;
   send('ready',requestId,{manifest:{id:manifest.id,label:manifest.label,model:manifest.model},execution,capabilities,provenance:provider()});
 }
-
 async function infer(requestId,input){
   if(!host||!manifest)throw new Error('Browser model is not loaded.');
   if(activeRequest)throw new Error('Browser inference is already running.');
@@ -57,9 +53,10 @@ async function infer(requestId,input){
   try{
     const system=/Qwen3/i.test(manifest.model)?`${instruction} /no_think`:instruction;
     const messages=[{role:'system',content:system},...(input?.conversationMessages??[])],governor=leaseGovernor(input?.outputBudget),visible=visibleStream(chunk=>send('text',requestId,{chunk}),governor);
+    const out=Math.min(8192,manifest.maxContextTokens-256,Math.max(128,input?.maxResponseUnits??(manifest.experimentalMobile?512:4096)));
     const result=await host.generate({
-      messages,contextManifest:input?.contextManifest??[],maxNewTokens:manifest.experimentalMobile?Math.min(512,input?.maxResponseUnits??512):input?.maxResponseUnits??4096,
-      maxInputTokens:manifest.experimentalMobile?1536:null,onText:chunk=>visible.push(chunk),doSample:false,measureBoundary:!!manifest.experimentalMobile
+      messages,contextManifest:input?.contextManifest??[],maxNewTokens:out,
+      maxInputTokens:Math.min(manifest.maxContextTokens-out,Math.max(256,input?.maxInputTokens??(manifest.experimentalMobile?1536:4096))),onText:chunk=>visible.push(chunk),doSample:false,measureBoundary:!!manifest.experimentalMobile
     });
     const cancelled=result.status==='cancelled',text=visible.finish(result.text);
     send('result',requestId,{result:{
@@ -70,7 +67,6 @@ async function infer(requestId,input){
     }});
   }finally{activeRequest=null}
 }
-
 self.onmessage=event=>{
   const message=event.data??{},requestId=message.requestId;
   if(message.type==='cancel'){host?.cancel?.();return}
