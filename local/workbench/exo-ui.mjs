@@ -1,31 +1,13 @@
+import {fmt,modelText,benchmarkText,previewSummary} from './exo-format.mjs';
 const $=id=>document.getElementById(id);
-const fmt=value=>{
-  if(!Number.isFinite(value)||value<=0)return '';
-  const u=['B','KB','MB','GB','TB'];let n=value,i=0;while(n>=1024&&i<u.length-1){n/=1024;i++}
-  return `${n>=100||i===0?n.toFixed(0):n.toFixed(1)} ${u[i]}`;
-};
-const metric=(obj,names)=>{for(const name of names)if(Number.isFinite(Number(obj?.[name])))return Number(obj[name]);return null};
-function modelText(model){
-  const tags=[model.downloaded?'downloaded':'available',model.active?'active':'',model.quantization,model.storageSizeBytes?fmt(model.storageSizeBytes):''].filter(Boolean);
-  return `${model.id}${tags.length?` · ${tags.join(' · ')}`:''}`;
-}
-function benchmarkText(payload){
-  const stats=payload?.generation_stats??payload?.stats??payload??{},generation=metric(stats,['generation_tps','generationTps','tokens_per_second','tokensPerSecond']),prompt=metric(stats,['prompt_tps','promptTps']);
-  return [generation!==null?`${generation.toFixed(1)} tok/s generation`:null,prompt!==null?`${prompt.toFixed(1)} tok/s prompt`:null].filter(Boolean).join(' · ');
-}
-function previewSummary(previews){
-  const valid=previews.filter(p=>p.valid);
-  if(!valid.length)return 'No valid placement on the current cluster.';
-  const best=[...valid].sort((a,b)=>b.nodeCount-a.nodeCount)[0],storage=Object.values(best.memory_delta_by_node??{}).reduce((sum,value)=>sum+(Number(value)||0),0);
-  return `${best.nodeCount}-node ${best.sharding??'placement'} · ${best.instance_meta??'runtime'}${storage?` · ${fmt(storage)} allocated`:''}`;
-}
 export function mountExoLibrary({provider,capabilities,onSelect=()=>{}}={}){
   const select=$('exoModel'),tools=$('exoTools'),metrics=$('exoMetrics'),status=$('exoStatus');
   if(!select||!tools)return null;
-  tools.innerHTML='<div class="field"><label for="exoFilter">Filter models</label><input id="exoFilter" class="full" placeholder="Qwen, Llama, Gemma…"></div><div class="row" style="margin-top:8px"><button id="exoPreview" type="button">Preview fit</button><button id="exoPool" type="button">Pool test</button></div><p id="exoPlacement" class="status">Select a model to inspect placement.</p>';
+  tools.innerHTML='<div class="field"><label for="exoFilter">Filter models</label><input id="exoFilter" class="full" placeholder="Qwen, Llama, Gemma…"></div><div class="row" style="margin-top:8px"><button id="exoPreview" type="button">Preview fit</button><button id="exoPool" type="button">Pool test</button><button id="exoRefresh" type="button">Refresh</button></div><p id="exoPlacement" class="status">Select a model to inspect placement.</p>';
   const filter=$('exoFilter'),placement=$('exoPlacement'),previewButton=$('exoPreview'),poolButton=$('exoPool');
   const textCatalog=rows=>rows.filter(model=>!model.tasks?.length||model.tasks.some(task=>/TextGeneration/i.test(String(task)))).sort((a,b)=>Number(b.downloaded)-Number(a.downloaded)||(a.storageSizeBytes??Infinity)-(b.storageSizeBytes??Infinity)||a.id.localeCompare(b.id));
   let caps=capabilities,catalog=textCatalog(Array.isArray(caps?.modelCatalog)?caps.modelCatalog:[]);
+  const showStatus=()=>{const v=caps?.versionCompatibility;status.textContent=`${caps?.cluster?.nodeCount??0} node(s) · ${catalog.length} model(s) · ${caps?.downloadedModels?.length??0} downloaded`;if(v?.status==='observed'&&v.deviceCount>0)status.textContent+=` · ${v.deviceCount} incompatible device(s): align exo versions/builds in native dashboard.`;status.className=v?.deviceCount>0?'status warn':'status ok'};
   const renderMetrics=()=>{
     const cluster=caps?.cluster??{},rows=[[cluster.nodeCount??0,'nodes'],[fmt(cluster.memory?.availableBytes)||'—','RAM available'],[(caps?.activeModels??[]).length,'active models']];
     metrics.innerHTML=rows.map(([value,label])=>`<div class="metric"><b>${value}</b><span>${label}</span></div>`).join('');
@@ -66,7 +48,7 @@ export function mountExoLibrary({provider,capabilities,onSelect=()=>{}}={}){
     }catch(error){placement.textContent=String(error?.message||error)}
     finally{poolButton.disabled=false}
   });
-  renderMetrics();renderModels();choose();
-  status.textContent=`${caps?.cluster?.nodeCount??0} node(s) · ${catalog.length} model(s) · ${caps?.downloadedModels?.length??0} downloaded`;status.className='status ok';
-  return {update(next){caps=next;catalog=textCatalog(Array.isArray(next?.modelCatalog)?next.modelCatalog:catalog);renderMetrics();renderModels();choose()}};
+  const update=next=>{caps=next;catalog=textCatalog(Array.isArray(next?.modelCatalog)?next.modelCatalog:catalog);renderMetrics();renderModels();showStatus()};
+  $('exoRefresh').onclick=async()=>{if(provider.busy)return;const b=$('exoRefresh');b.disabled=true;try{update(await provider.refreshRuntime())}catch(e){status.textContent='Refresh failed: '+e.message;status.className='status bad'}finally{b.disabled=false}};
+  renderMetrics();renderModels();choose();showStatus();return {update};
 }
