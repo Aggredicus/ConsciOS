@@ -198,6 +198,7 @@ await import('./verify-isolated-host.mjs');
 
 await import('./verify-device-launch.mjs');
 
+{
  // Controlled scoring/transport fixtures only; not real neural performance.
  const {createMathProbe,scoreMathProbe,runMathProbe}=await import('../../../local/workbench/math-probe.mjs');
  const challenge=createMathProbe(()=>0);
@@ -220,3 +221,4 @@ await import('./verify-device-launch.mjs');
  assert.equal((await runMathProbe({provider:{infer:async()=>({status:'ok',content:{text:'x'.repeat(6001)}})},challenge,requestId:'oversized'})).score,null);
  assert.ok(readFileSync('local/workbench/session-logs.mjs','utf8').includes("j.event('math-probe',report)"));
  console.log('Math probe scoring and fresh-context transport fixtures passed; no real model inference measured.');
+}
