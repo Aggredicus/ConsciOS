@@ -11,7 +11,14 @@ else{
  const html=readFileSync('local/workbench/index.html','utf8'),css=readFileSync('local/workbench/app.css','utf8'),app=readFileSync('local/workbench/app.mjs','utf8');
  // Actual DOM, CSS and Workbench render functions. Text is a controlled layout fixture; no model calls.
  const fixture=html.replace('<link rel="stylesheet" href="./app.css">',()=>'<style>'+css+'</style>').replace('<script type="module" src="./app.mjs"></script>',()=>'<script>'+app+'\nwindow.layoutFixture=()=>{state.messages=[{role:"user",content:"Long observation ".repeat(30)+"A".repeat(500)},{role:"assistant",content:"Long response ".repeat(30)+"B".repeat(500),provider:"onnx-community/Qwen3-1.7B-ONNX"}];renderMessages();setHeader("onnx-community/Qwen3-1.7B-ONNX · 2.1s first · 3.0s total","ok")};</script>');
- const server=createServer((q,s)=>{const files={'/resource-settings.mjs':'local/workbench/resource-settings.mjs','/conversation-input.mjs':'local/workbench/conversation-input.mjs','/session-logs.mjs':'local/workbench/session-logs.mjs','/model-catalog.mjs':'local/workbench/model-catalog.mjs','/runtime/models/compact-models.mjs':'runtime/models/compact-models.mjs','/runtime/models/gguf-models.mjs':'runtime/models/gguf-models.mjs','/runtime/models/model-manifest-validation.mjs':'runtime/models/model-manifest-validation.mjs'};if(files[q.url]){s.writeHead(200,{'Content-Type':'text/javascript'});return s.end(readFileSync(files[q.url]))}if(!q.url.startsWith('/?'))return s.writeHead(404).end();s.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});s.end(fixture)});
+ const model='fixture/exo-model',second='fixture/second-model';let chatRequests=0,offline=false;
+ const server=createServer((q,s)=>{
+ const url=new URL(q.url,'http://localhost'),json=(status,value)=>{s.writeHead(status,{'Content-Type':'application/json'});s.end(JSON.stringify(value))};
+ if(url.pathname==='/state')return offline?json(503,{error:'controlled offline'}):json(200,{nodes:{fixture:{id:'fixture'}},instances:{},nodeIdentities:{}});
+ if(url.pathname==='/v1/models')return json(200,{data:[{id:model},{id:second}]});
+ if(url.pathname==='/v1/devices-on-other-versions')return json(200,{devices:[{reason:'version_mismatch',version:'fixture'}]});
+ if(url.pathname.includes('/chat/completions')){chatRequests++;return json(500,{error:'unexpected generation'})}
+ const files={'/exo-runtime.mjs':'local/workbench/exo-runtime.mjs','/exo-ui.mjs':'local/workbench/exo-ui.mjs','/exo-format.mjs':'local/workbench/exo-format.mjs','/runtime/models/exo-provider.mjs':'runtime/models/exo-provider.mjs','/runtime/models/inference-provider.mjs':'runtime/models/inference-provider.mjs','/runtime/models/validation.mjs':'runtime/models/validation.mjs','/resource-settings.mjs':'local/workbench/resource-settings.mjs','/conversation-input.mjs':'local/workbench/conversation-input.mjs','/session-logs.mjs':'local/workbench/session-logs.mjs','/model-catalog.mjs':'local/workbench/model-catalog.mjs','/runtime/models/compact-models.mjs':'runtime/models/compact-models.mjs','/runtime/models/gguf-models.mjs':'runtime/models/gguf-models.mjs','/runtime/models/model-manifest-validation.mjs':'runtime/models/model-manifest-validation.mjs'};if(files[q.url]){s.writeHead(200,{'Content-Type':'text/javascript'});return s.end(readFileSync(files[q.url]))}if(!q.url.startsWith('/?'))return s.writeHead(404).end();s.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});s.end(fixture)});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--no-first-run','--remote-debugging-port=0','--user-data-dir='+dir,'about:blank'],{stdio:'ignore'});
  let ws,id=0;const pending=new Map();
@@ -39,5 +46,15 @@ else{
     return {width:v,height:innerHeight};})()`);
    assert.equal(result.width,width);console.log('Actual Chrome mobile layout passed '+JSON.stringify(result));
   }
+  await evaluate("(()=>{tab('runtime');document.getElementById('chooseExo').click();document.getElementById('exoEndpoint').value=location.origin;document.getElementById('connectExo').click()})()");
+  await until(()=>evaluate("!state.busy&&!!state.exoProvider"));
+  await evaluate("(()=>{const el=document.getElementById('exoModel');el.value="+JSON.stringify(model)+";el.dispatchEvent(new Event('change'))})()");
+  assert.equal(await evaluate("state.provider===state.exoProvider&&state.provider.modelId"),model);
+  offline=true;
+  await evaluate("document.getElementById('connectExo').click()");
+  await until(()=>evaluate("!state.busy&&document.getElementById('runtimeLabel').textContent==='exo offline'"));
+  const disconnected=await evaluate("({provider:state.provider===null,exo:state.exoProvider===null})");assert.deepEqual(disconnected,{provider:true,exo:true});
+  await evaluate("sendMessage('Controlled negative reconnect probe')");assert.equal(chatRequests,0);
+  console.log('Actual Chrome exo connection guard passed: simulated HTTP catalog, explicit selection, failed reconnect invalidates old destination. No real exo model executed.');
  }finally{for(const p of pending.values()){clearTimeout(p.t);p.reject(Error('Closed'))}ws?.close();child.kill();await new Promise(resolve=>server.close(resolve));await delay(500);rmSync(dir,{recursive:true,force:true})}
 }
