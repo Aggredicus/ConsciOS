@@ -1,14 +1,13 @@
 const $=id=>document.getElementById(id);
 const STORE='conscios-lite-v1';
 const encoder=new TextEncoder;
-let models=[],isBrowserModel=()=>false;
+let models=[],isBrowserModel=()=>false,journal;
 const saved=loadSaved();
 const state={
   messages:Array.isArray(saved.messages)?saved.messages.slice(-24):[],
   provider:null,providerKind:null,busy:false,lastProvenance:saved.lastProvenance??null,
   browserProvider:null,exoProvider:null,exoUI:null
 };
-
 function loadSaved(){try{return JSON.parse(localStorage.getItem(STORE)||'{}')}catch{return {}}}
 function save(){
   try{localStorage.setItem(STORE,JSON.stringify({
@@ -94,7 +93,6 @@ function streamBubble(){
   let text='',frame=0;const draw=()=>{bubble.textContent=text||'Thinking…';root.scrollTop=root.scrollHeight;frame=0};
   return {push(chunk){text+=chunk;if(!frame)frame=requestAnimationFrame(draw)},remove(){if(frame)cancelAnimationFrame(frame);row.remove()}};
 }
-
 async function sendMessage(text){
   if(state.busy)return;
   const prompt=String(text??'').trim();if(!prompt)return;
@@ -103,8 +101,8 @@ async function sendMessage(text){
     tone($('runtimeStatus'),state.providerKind==='exo'?'Connect exo.':'Load a model first.','warn');
     return;
   }
-  pushMessage({role:'user',content:prompt});save();renderMessages();$('prompt').value='';resizePrompt();setBusy(true);
-  const request=conversationInput(),live=streamBubble();setHeader('responding…','warn');
+  pushMessage({role:'user',content:prompt});state.lastProvenance=null;save();renderMessages();$('prompt').value='';resizePrompt();setBusy(true);
+  const request=conversationInput(),live=streamBubble();journal?.begin({...request.context,requestId:request.input.requestId,model:providerLabel()});setHeader('responding…','warn');
   try{
     const result=await state.provider.infer(request.input,{onText:chunk=>live.push(String(chunk??''))});live.remove();
     if(result.status==='cancelled'){
@@ -115,20 +113,19 @@ async function sendMessage(text){
     if(result.status!=='ok')throw new Error(result.failure||`Inference ${result.status}`);
     const content=String(result.content?.text??result.content?.result??'').trim();
     if(!content)throw new Error('Empty response.');
-    const p=result.provider??state.provider.provenance?.()??{};
+    const p=result.provider??state.provider.provenance?.()??{};const cb=result.timing?.inferenceBoundary?.contextBudget;if(cb?.omittedMessages)journal?.event('context-compacted',cb);
     pushMessage({role:'assistant',content,provider:p.modelId||p.kind||'ConsciOS'});
     state.lastProvenance={provider:p,timing:result.timing,requestId:result.requestId,causalSourceIds:result.causalSourceIds,context:request.context};
     $('provenance').textContent=JSON.stringify(state.lastProvenance,null,2);
     setHeader(`${providerLabel()}${latencyLabel(result.timing)?` · ${latencyLabel(result.timing)}`:''}`,'ok');save();renderMessages();
   }catch(error){
-    live.remove();pushMessage({role:'assistant',content:`Runtime error: ${error?.message||error}`,provider:'system'});
+    live.remove();journal?.error('inference',error?.message||error);pushMessage({role:'assistant',content:`Runtime error: ${error?.message||error}`,provider:'system'});save();
+    if(state.providerKind==='browser'&&!String(error?.message).includes('CONSCIOS_CONTEXT_LIMIT')){state.browserProvider?.dispose?.();state.browserProvider=state.provider=null;}
     setHeader('error','bad');renderMessages();
-  }finally{setBusy(false);$('prompt').focus()}
+  }finally{journal?.end();setBusy(false);$('prompt').focus()}
 }
-
 const browserRuntime=()=>import('./browser-runtime.mjs');
 const exoRuntime=()=>import('./exo-runtime.mjs');
-
 function progressValue(e){const n=Number(e?.progress);return Number.isFinite(n)?Math.max(0,Math.min(100,n<=1?n*100:n)):null}
 async function loadBrowser(){
   if(state.busy||$('loadBrowser').disabled)return;
@@ -153,7 +150,6 @@ async function loadBrowser(){
     tone($('runtimeStatus'),'Worker ready.','ok');setHeader(providerLabel(),'ok');save();
   }finally{$('loadBrowser').disabled=false;$('browserModel').disabled=false;$('chooseBrowser').disabled=false;$('chooseExo').disabled=false;$('connectExo').disabled=false}
 }
-
 function defaultExoEndpoint(){
   const params=new URLSearchParams(location.search),explicit=params.get('endpoint');
   if(explicit)return explicit.replace(/\/$/,'');
@@ -172,7 +168,6 @@ async function connectExo({quiet=false}={}){
   tone($('runtimeStatus'),state.provider?'exo ready.':'exo connected.','ok');setHeader(state.provider?providerLabel():'exo','ok');
   save();return capabilities;
 }
-
 function resizePrompt(){
   const el=$('prompt');el.style.height='auto';el.style.height=`${Math.min(180,Math.max(44,el.scrollHeight))}px`;
 }
@@ -183,11 +178,10 @@ async function init(){
   $('exoEndpoint').value=defaultExoEndpoint();const safeExo=safeHttpOrigin($('exoEndpoint').value);if(safeExo)$('openExo').href=safeExo;else $('openExo').removeAttribute('href');
   if(state.lastProvenance)$('provenance').textContent=JSON.stringify(state.lastProvenance,null,2);
   renderMessages();
-
   $('browserBackend').textContent='Auto · WebGPU / WASM';
-
   const params=new URLSearchParams(location.search);
   const requested=params.get('provider')||saved.preferredProvider||'auto';
+  journal=(await import('./session-logs.mjs')).mountSessionLogs({state,save,render:renderMessages,tone});
   if(requested==='exo'){
     chooseProvider('exo');
     try{await connectExo({quiet:true})}catch(error){tone($('exoStatus'),String(error?.message||error),'warn');tone($('runtimeStatus'),'exo unavailable · no fallback.','warn')}
@@ -198,9 +192,8 @@ async function init(){
     try{await connectExo({quiet:true});return}catch(error){tone($('exoStatus'),String(error?.message||error),'warn')}
   }
   chooseProvider('browser');
-  tone($('runtimeStatus'),'Load a model.','warn');
+  tone($('runtimeStatus'),journal.interrupted?'Previous request interrupted. History retained; reload model.':'Load a model.','warn');
 }
-
 document.querySelectorAll('.tab').forEach(button=>{
   button.addEventListener('click',()=>tab(button.dataset.tab));
   button.addEventListener('keydown',event=>{
@@ -211,14 +204,12 @@ document.querySelectorAll('.tab').forEach(button=>{
 });
 $('chooseBrowser').addEventListener('click',()=>chooseProvider('browser',state.browserProvider));
 $('chooseExo').addEventListener('click',()=>chooseProvider('exo',state.exoProvider));
-$('loadBrowser').addEventListener('click',()=>loadBrowser().catch(error=>{tone($('browserStatus'),String(error?.message||error),'bad');setHeader('error','bad');$('loadBrowser').disabled=false}));
+$('loadBrowser').addEventListener('click',()=>loadBrowser().catch(error=>{journal?.error('model-load',error?.message||error);tone($('browserStatus'),String(error?.message||error),'bad');setHeader('error','bad');$('loadBrowser').disabled=false}));
 $('connectExo').addEventListener('click',()=>connectExo().catch(error=>{tone($('exoStatus'),String(error?.message||error),'bad');setHeader('exo offline','bad')}));
 $('exoEndpoint').addEventListener('change',async()=>{try{const runtime=await exoRuntime(),endpoint=runtime.normalizeExoEndpoint($('exoEndpoint').value);$('exoEndpoint').value=endpoint;$('openExo').href=endpoint;tone($('exoStatus'),'Updated.','warn');save()}catch(error){tone($('exoStatus'),String(error?.message||error),'bad')}});
 $('composer').addEventListener('submit',event=>{event.preventDefault();if(state.busy){state.provider?.cancel?.();return}sendMessage($('prompt').value)});
 $('prompt').addEventListener('input',resizePrompt);
 $('prompt').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();$('composer').requestSubmit()}});
-$('clearChat').addEventListener('click',()=>{state.messages=[];state.lastProvenance=null;$('provenance').textContent='None.';save();renderMessages()});
 window.addEventListener('online',()=>setHeader(providerLabel(),state.provider?'ok':'warn'));
 window.addEventListener('offline',()=>setHeader('offline','warn'));
-
 init().catch(error=>{tone($('runtimeStatus'),String(error?.message||error),'bad');setHeader('startup error','bad')});
