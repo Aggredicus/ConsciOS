@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import {mkdir,readFile,readdir,rm,stat,writeFile,copyFile} from 'node:fs/promises';
 import path from 'node:path';
+import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
@@ -78,6 +79,21 @@ export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX
   for(const rel of entryModules)await visitEager(rel,initialFiles);
   await writeFile(path.join(outRoot,'index.html'),redirectHtml(),'utf8');
   await writeFile(path.join(outRoot,'.nojekyll'),'','utf8');
+  const rawBytes=await dirSize(outRoot);
+  // Preserve the existing deployment cap. Optimize emitted ESM only when required;
+  // never modify source, bundle modules, remove diagnostics or raise the budget.
+  let optimized=false;
+  if(rawBytes>maxBytes){
+    const modules=[...seen].filter(rel=>rel.endsWith('.mjs')).sort();
+    if(!modules.length)throw Error('No JavaScript modules available for footprint optimization');
+    const version='0.25.12';
+    if(process.platform==='win32')throw Error('Oversize Pages optimization requires a Linux/macOS Node+npm build host (Windows: use WSL).');
+    execFileSync('npm',['exec','--yes','--package=esbuild@'+version,'--','esbuild',...modules,
+      '--format=esm','--target=es2022','--minify','--keep-names','--legal-comments=inline',
+      '--charset=utf8','--out-extension:.js=.mjs','--outbase='+root,'--outdir='+outRoot,'--log-level=warning'],
+      {cwd:root,stdio:'inherit',timeout:120000});
+    optimized=true;
+  }
   const totalBytes=await dirSize(outRoot);
   const files=[];
   async function walk(dir){
@@ -92,7 +108,7 @@ export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX
   if(forbidden.length)throw new Error(`Compact Pages closure pulled legacy UI code: ${forbidden.map(file=>file.path).join(', ')}`);
   const initialBytes=files.filter(file=>initialFiles.has(file.path)).reduce((sum,file)=>sum+file.bytes,0);
   if(initialBytes>MAX_INITIAL_BYTES)throw new Error(`Initial app shell ${initialBytes} bytes exceeds budget ${MAX_INITIAL_BYTES}`);
-  const report={format:'conscios-pages-footprint/v1',totalBytes,maxBytes:Number.isFinite(maxBytes)?maxBytes:null,initialBytes,maxInitialBytes:MAX_INITIAL_BYTES,fileCount:files.length,files};
+  const report={format:'conscios-pages-footprint/v1',rawBytes,optimized,optimizer:optimized?'esbuild@0.25.12':null,totalBytes,maxBytes:Number.isFinite(maxBytes)?maxBytes:null,initialBytes,maxInitialBytes:MAX_INITIAL_BYTES,fileCount:files.length,files};
   if(totalBytes>maxBytes)throw new Error(`Pages footprint ${totalBytes} bytes exceeds budget ${maxBytes}`);
   return report;
 }
