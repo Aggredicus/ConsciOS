@@ -78,3 +78,7 @@ if(!chrome){
     console.log('Cognitive preview: actual Chromium DOM smoke passed; '+execFileSync(chrome,['--version'],{encoding:'utf8'}).trim());
   }finally{rmSync(dir,{recursive:true,force:true})}
 }
+
+await import('./verify-neural.mjs');
+// Actual model execution in CI is a separate, fail-closed test, not a fixture pass.
+if(process.env.GITHUB_ACTIONS==='true'||process.argv.includes('--real-model'))await import('./e2e-neural.mjs');
