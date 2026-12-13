@@ -10,14 +10,14 @@ export function conversationInput(state,limits,safeId){
   const maxMessages=limits.historyPairs*2+1,maxBytes=limits.contextBytes,source=state.messages,last=source.at(-1);
   let selected=last?.role==='user'?[last]:[],used=selected.length?encoder.encode(last.content).byteLength:0;
   if(used>maxBytes)throw Error('CONSCIOS_CONTEXT_LIMIT: newest message exceeds configured byte limit. Increase the limit or shorten the message.');
+  for(let i=source.length-2;i>0&&selected.length+2<=maxMessages;i-=2){
+    const user=source[i-1],assistant=source[i];if(user?.role!=='user'||assistant?.role!=='assistant'||assistant.provider==='system')break;
+    const pairBytes=encoder.encode(user.content).byteLength+encoder.encode(assistant.content).byteLength;
+    if(used+pairBytes>maxBytes)break;selected=[user,assistant,...selected];used+=pairBytes;
+  }
   const overhead=encoder.encode(prefix+JSON.stringify([RULE])).length;
   const reference=state.providerKind==='browser'?referenceForChat(state,last?.content??'',Math.max(0,Math.min(2200,Math.floor(maxBytes/2),maxBytes-used-overhead))):'';
   const evidenceBytes=reference?overhead+encoder.encode(reference).length:0;
   const parsed=reference?JSON.parse(reference):null;
-  for(let i=source.length-2;i>0&&selected.length+2<=maxMessages;i-=2){
-    const user=source[i-1],assistant=source[i];if(user?.role!=='user'||assistant?.role!=='assistant'||assistant.provider==='system')break;
-    const pairBytes=encoder.encode(user.content).byteLength+encoder.encode(assistant.content).byteLength;
-    if(used+pairBytes+evidenceBytes>maxBytes)break;selected=[user,assistant,...selected];used+=pairBytes;
-  }
   const budget=responseBudget(last?.content??'',limits);return {input:{requestId:`chat-${safeId()}`,requestingModule:'Expression',inferenceType:'conversation',contextManifest:[],causalSourceIds:[],conversationMessages:selected.map(({role,content})=>({role,content})),...(reference&&state.providerKind==='browser'?{optionalReference:reference}:{}),maxResponseUnits:budget.hardLimit,maxInputTokens:limits.inputTokens,outputBudget:budget,expectedEpistemicStatus:'inference',hiddenContextPolicy:'none'},context:{candidateMessages:source.length,selectedMessages:selected.length,selectedBytes:used+evidenceBytes,evidenceBytes,referenceDelivery:reference&&state.providerKind==='browser'?'pending-token-fit':'not-requested',referenceSource:parsed?.source?(({repo,path,commit,blob,startLine})=>({repo,path,commit,blob,startLine}))(parsed.source):null,referenceDevelopment:parsed?.development?{sourceCommit:parsed.development.sourceCommit,checksum:parsed.development.checksum,rowIds:parsed.development.rows.map(r=>r.id),partial:true}:null,referenceGraph:parsed?.graph?{snapshot:parsed.graph.snapshot,nodeIds:parsed.graph.nodes.map(n=>n.id),partial:true}:null,maxMessages,maxBytes,budget}};
 }
