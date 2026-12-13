@@ -59,7 +59,7 @@ async function infer(requestId,input){
     const messages=[{role:'system',content:system},...(input?.conversationMessages??[])],governor=leaseGovernor(input?.outputBudget),visible=visibleStream(chunk=>send('text',requestId,{chunk}),governor);
     const result=await host.generate({
       messages,contextManifest:input?.contextManifest??[],maxNewTokens:manifest.experimentalMobile?Math.min(512,input?.maxResponseUnits??512):input?.maxResponseUnits??4096,
-      onText:chunk=>visible.push(chunk),doSample:false,measureBoundary:!!manifest.experimentalMobile
+      maxInputTokens:manifest.experimentalMobile?1536:null,onText:chunk=>visible.push(chunk),doSample:false,measureBoundary:!!manifest.experimentalMobile
     });
     const cancelled=result.status==='cancelled',text=visible.finish(result.text);
     send('result',requestId,{result:{
