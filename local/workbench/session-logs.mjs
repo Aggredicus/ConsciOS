@@ -24,26 +24,26 @@ export function mountSessionLogs({state,save,render,tone,setBusy,readLimits,retr
  const $=id=>document.getElementById(id),j=createJournal(localStorage),clear=$('clearChat');
  const add=(id,label,handler)=>{const b=document.createElement('button');b.id=id;b.type='button';b.textContent=label;b.onclick=handler;clear.parentElement.after(b)};
  // Opt-in probe uses the selected model without changing conversation memory.
- const panel=document.createElement('details');panel.className='card';panel.innerHTML='<summary>Math reasoning evidence</summary><p>Run a fresh randomized multi-step arithmetic problem. Checks the answer and reported intermediate values separately. Does not establish consciousness or reveal private internal reasoning.</p>';
+ const panel=document.createElement('details');panel.className='card';panel.innerHTML='<summary>Math reasoning evidence</summary><p>Fresh randomized arithmetic: separately checks answers and reported steps. Not a consciousness test or private reasoning trace.</p>';
  const run=document.createElement('button');run.id='runMathProbe';run.type='button';run.textContent='Run math probe';
- const output=document.createElement('pre');output.className='small';output.style.whiteSpace='pre-wrap';output.style.overflowWrap='anywhere';output.setAttribute('role','status');output.textContent='No probe run.';
+ const output=document.createElement('pre');output.className='small';output.style.whiteSpace='pre-wrap';output.style.overflowWrap='anywhere';output.setAttribute('role','status');output.textContent='Not run.';
  let active=null,cancelled=false;
  run.onclick=async()=>{
   if(active){cancelled=true;active.cancel?.();return}
-  if(state.busy||state.provider?.busy){output.textContent='Finish the current request first.';return}
-  if(!state.provider){output.textContent='Load or connect a model first.';return}
-  const provider=state.provider;active=provider;cancelled=false;setBusy(true);run.textContent='Cancel math probe';output.textContent='Running fresh-context probe…';
+  if(state.busy||state.provider?.busy){output.textContent='Finish current request first.';return}
+  if(!state.provider){output.textContent='Load a model first.';return}
+  const provider=state.provider;active=provider;cancelled=false;setBusy(true);run.textContent='Cancel math probe';output.textContent='Running isolated probe…';
   const requestId='math-'+(crypto.randomUUID?.()??Date.now());
   try{
    j.begin({requestId,model:provider.provenance?.()?.modelId??'selected'});
    const {runMathProbe}=await import('./math-probe.mjs');
-   if(cancelled){j.event('math-probe-cancelled',{requestId});output.textContent='Probe cancelled.';return}
+   if(cancelled){j.event('math-probe-cancelled',{requestId});output.textContent='Cancelled.';return}
    const prefs=readLimits?.()??{};
    const report=await runMathProbe({provider,requestId,inputTokens:prefs.inputTokens??1024,outputTokens:prefs.outputTokens??256});
    if(cancelled&&report.status==='ok'){report.status='cancelled';report.score=null}
    j.event('math-probe',report);
    const s=report.score;
-   output.textContent=report.challenge.prompt+'\n\n'+(s?'Answer: '+(s.answerCorrect?'PASS':'FAIL')+' | Reported steps: '+(s.allStepsCorrect?'PASS':'FAIL')+'\n'+JSON.stringify(s.checks)+'\nDivision identity: '+s.divisionIdentity:'No scored result: '+report.status)+'\n\nExpected: '+JSON.stringify(report.challenge.expected)+'\n\nModel output:\n'+report.raw+'\n\nNot a consciousness measure.';
+   output.textContent=report.challenge.prompt+'\n\n'+(s?'Answer: '+(s.answerCorrect?'PASS':'FAIL')+' | Reported steps: '+(s.allStepsCorrect?'PASS':'FAIL')+'\n'+JSON.stringify(s.checks)+'\nDivision identity: '+s.divisionIdentity:'Unscored: '+report.status)+'\n\nExpected: '+JSON.stringify(report.challenge.expected)+'\n\nOutput:\n'+report.raw+'\n\nNot a consciousness test.';
   }catch(e){j.error('math-probe',e?.message??e);output.textContent='Probe error: '+(e?.message??e)}
   finally{j.end();active=null;run.textContent='Run math probe';setBusy(false)}
  };
