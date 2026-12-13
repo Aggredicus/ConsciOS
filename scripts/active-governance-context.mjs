@@ -20,11 +20,12 @@ export function governanceBrief({sourceCommit,role,contextId,paths,policyHashes=
  const body={version:1,authority:'advisory-proposal-only',sourceCommit,role,contextId,paths:ordered,policyHashes:Object.fromEntries(Object.entries(policyHashes).sort()),stage,rules};
  return {...body,briefSha256:hash(body)};
 }
-// Receipt binds a review checkpoint to the exact brief and candidate digest.
+// Receipt binds a review checkpoint to the exact brief; it does not authenticate evidence.
 // This is structural validation, not reviewer authentication or a merge grant.
 export function assessCheckpoint(brief,receipt){
  if(!receipt||receipt.briefSha256!==brief.briefSha256||!Array.isArray(receipt.results)||receipt.results.length!==brief.rules.length)throw Error('Missing or stale checkpoint evidence');
  const {briefSha256,...body}=brief;if(hash(body)!==briefSha256)throw Error('Brief digest mismatch');
+ const expected=governanceBrief(body);if(expected.briefSha256!==briefSha256)throw Error('Brief differs from coordinator rules');
  const byId=new Map();
  for(const item of receipt.results){
   if(!item||typeof item.id!=='string'||byId.has(item.id)||!['pass','fail','not-run'].includes(item.status)||typeof item.evidence!=='string'||!item.evidence.trim()||item.evidence.length>2000)throw Error('Invalid checkpoint result');
