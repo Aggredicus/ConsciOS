@@ -144,11 +144,12 @@ export class ExoInferenceProvider{
   constructor({endpoint,modelId=null,fetchImpl=globalThis.fetch,label='exo cluster',allowPlacement=true}={}){
     if(typeof fetchImpl!=='function')throw new TypeError('fetch implementation is required');
     this.id='exo';this.label=label;this.endpoint=normalizeHttpEndpoint(endpoint);this.modelId=modelId;this.allowPlacement=allowPlacement===true;this.fetchImpl=(url,options={},timeoutMs=15000)=>{const deadline=AbortSignal.timeout(timeoutMs);const signal=options.signal?AbortSignal.any([options.signal,deadline]):deadline;return fetchImpl(url,{...options,signal})};
-    this.capabilities=null;this._abortController=null;this._readyModels=new Set();
+    this.capabilities=null;this._abortController=null;this._pooling=false;this._readyModels=new Set();
     assertInferenceProvider(this);
   }
   record(){return createProviderRecord({id:this.id,label:this.label,kind:'exo-cluster',location:'lan-cluster',remote:true})}
-  setModel(modelId){if(this._abortController&&modelId!==this.modelId)throw Error('Stop the active exo request before switching models');if(typeof modelId!=='string'||modelId.length===0)throw new TypeError('exo modelId must be a non-empty string');this.modelId=modelId;return this.modelId}
+  get busy(){return Boolean(this._abortController)||this._pooling}
+  setModel(modelId){if(this.busy&&modelId!==this.modelId)throw Error('Stop the active exo request before switching models');if(typeof modelId!=='string'||modelId.length===0)throw new TypeError('exo modelId must be a non-empty string');this.modelId=modelId;return this.modelId}
   async connect(){return this.refreshRuntime()}
   async refreshRuntime(){
     const [stateResponse,catalogResponse,downloadedResponse]=await Promise.all([
@@ -191,6 +192,8 @@ export class ExoInferenceProvider{
   }
   async testPooling(modelId=this.modelId){
     if(!modelId)throw new Error('exo model is not selected');
+    if(this.busy)throw Error('Stop the active exo request before testing pooling');
+    this._pooling=true;try{
     const capabilities=await this.refreshRuntime();
     if(capabilities.cluster.nodeCount<2)return {status:'needs-second-worker',nodeCount:capabilities.cluster.nodeCount,modelId};
     if(this._readyModels.has(modelId))return {status:'active-instance-exists',nodeCount:capabilities.cluster.nodeCount,modelId};
@@ -198,6 +201,7 @@ export class ExoInferenceProvider{
     if(!multi.length)return {status:'no-multi-node-placement',nodeCount:capabilities.cluster.nodeCount,modelId,previews:valid};
     const selected=multi[0],placement=await this.launchPlacement(selected),bench=await this.benchmark({modelId,maxTokens:32});
     return {status:'pooled',modelId,placement,benchmark:bench,preview:selected};
+    }finally{this._pooling=false}
   }
   async ensureModelInstance(modelId=this.modelId,signal){
     if(!modelId)throw new Error('exo model is not selected');
@@ -231,7 +235,7 @@ export class ExoInferenceProvider{
     assertValidModelInput(input);
     const provider=this.provenance();
     if(!this.modelId)return assertValidModelOutput({requestId:input.requestId,provider,status:'error',content:null,confidence:0,causalSourceIds:[...input.causalSourceIds],timing:{elapsedMs:0,ttftMs:null,streamed:false},failure:'exo model is not selected',epistemicStatus:'error'});
-    if(this._abortController)throw Error('An exo inference request is already active');
+    if(this.busy)throw Error('An exo inference or pooling request is already active');
     const started=performance.now();
     const controller=new AbortController();this._abortController=controller;
     try{
