@@ -12,6 +12,7 @@ import {createHash,randomBytes} from 'node:crypto';
 import {COMPACT_MODELS} from '../../../runtime/models/compact-models.mjs';
 import {GGUF_MODELS} from '../../../runtime/models/gguf-models.mjs';
 
+const isolated=!process.argv.includes('--unisolated'),startupOnly=process.argv.includes('--startup-only');
 const manifests=[...COMPACT_MODELS,...GGUF_MODELS],ids=process.argv.slice(2).filter(x=>!x.startsWith('--'));
 const selected=process.argv.includes('--all')?manifests:manifests.filter(m=>(ids.length?ids:['qwen3.5-4b']).includes(m.id));
 assert.ok(selected.length&&(!ids.length||selected.length===new Set(ids).size),'Unknown or missing model IDs');
@@ -24,7 +25,7 @@ const server=createServer((req,res)=>{
  const u=new URL(req.url,'http://localhost'),p=u.pathname==='/'?'local/workbench/index.html':decodeURIComponent(u.pathname).slice(1),file=resolve(root,p);
  if(!file.startsWith(root+sep)||! /^(local\/workbench\/|runtime\/models\/)/.test(p)||! /\.(html|css|mjs)$/.test(p))return res.writeHead(404).end();
  const mime=p.endsWith('.html')?'text/html':p.endsWith('.css')?'text/css':'text/javascript';
- res.writeHead(200,{'Content-Type':mime+'; charset=utf-8','Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'credentialless','Cache-Control':'no-store'});res.end(readFileSync(file));
+ res.writeHead(200,{'Content-Type':mime+'; charset=utf-8',...(isolated?{'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'credentialless'}:{}),'Cache-Control':'public, max-age=600'});res.end(readFileSync(file));
  }catch{res.writeHead(404).end()}
 });
 await new Promise((ok,no)=>{server.once('error',no);server.listen(0,'127.0.0.1',ok)});
@@ -45,11 +46,27 @@ async function run(m){
  async function evaluate(expression){const x=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(x.exceptionDetails)throw Error(x.exceptionDetails.exception?.description||x.exceptionDetails.text);return x.result.value}
  await cdp('Page.navigate',{url:origin+'/local/workbench/index.html?provider=browser'});
  await until(()=>evaluate("document.readyState==='complete'&&document.getElementById('browserModel')?.options.length===10"),20000,'model catalog');
- assert.equal(await evaluate('crossOriginIsolated'),true);
+ assert.equal(await evaluate('crossOriginIsolated'),isolated);
+ async function measureStartup(){
+  return evaluate("(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const ready=performance.getEntriesByName('conscios-catalog-ready').at(-1),nav=performance.getEntriesByType('navigation')[0],resources=performance.getEntriesByType('resource');if(!ready||!nav)throw Error('Missing startup measurement');if(resources.some(r=>r.name.includes('huggingface.co')||r.name.includes('cdn.jsdelivr.net')))throw Error('Unexpected external model/runtime fetch before consent');const delays=[];for(let i=0;i<8;i++){const t=performance.now();document.querySelector('[data-tab=runtime]').click();document.querySelector('[data-tab=chat]').click();await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));delays.push(performance.now()-t)}return {catalogReadyMs:ready.startTime,firstContentfulPaintMs:performance.getEntriesByName('first-contentful-paint')[0]?.startTime??null,transferBytes:nav.transferSize+resources.reduce((a,r)=>a+r.transferSize,0),maxTabPaintMs:Math.max(...delays),medianTabPaintMs:delays.sort((a,b)=>a-b)[4]};})()");
+ }
+ const cold=await measureStartup(),warm=[];
+ for(let i=0;i<3;i++){
+  const previousOrigin=await evaluate('performance.timeOrigin');
+  await cdp('Page.navigate',{url:origin+'/local/workbench/index.html?provider=browser&repeat='+i});
+  await until(()=>evaluate("performance.timeOrigin!=="+JSON.stringify(previousOrigin)+"&&document.readyState==='complete'&&performance.getEntriesByName('conscios-catalog-ready').length>0"),20000,'repeat startup');
+  warm.push(await measureStartup());
+ }
+ const perf={cold,warm,isolated,environment:'headless Chrome loopback; repeat visits with warm static cache; not physical Android',thresholds:{coldCatalogMs:1500,warmMedianCatalogMs:500,medianTabPaintMs:100}};
+ console.log('STARTUP_PERFORMANCE_RECEIPT '+JSON.stringify(perf));
+ assert.ok(cold.catalogReadyMs<=1500,'Cold catalog readiness exceeds 1500 ms');
+ assert.ok(warm.map(x=>x.catalogReadyMs).sort((a,b)=>a-b)[1]<=500,'Median repeat catalog readiness exceeds 500 ms');
+ assert.ok([cold,...warm].every(x=>x.medianTabPaintMs<=100),'Median tab paint exceeds 100 ms on controlled CI runner');
+ if(startupOnly)return {id:m.id,status:'startup-only',performance:perf};
  await evaluate(`(()=>{document.querySelector('[data-tab="runtime"]').click();const s=document.getElementById('browserModel');s.value=${JSON.stringify(m.id)};s.dispatchEvent(new Event('change'));document.getElementById('largeModelConsent').checked=true;document.getElementById('loadBrowser').click()})()`);
  let previous='';
  await until(async()=>{const s=await evaluate("document.getElementById('browserStatus').textContent"),bad=await evaluate("document.getElementById('browserStatus').classList.contains('bad')");if(bad)throw Error(s);if(s!==previous){previous=s;if(!s.includes('%'))console.log(m.id+' '+s)}return s.includes('ready on')},Number(process.env.CONSCIOS_MODEL_LOAD_TIMEOUT_MS)||600000,'actual model load');
- const marker=randomBytes(5).toString('hex'),prompt='What is 17 + 25? Answer briefly. Include this unique marker exactly: '+marker;
+ const marker='TAG-'+randomBytes(5).toString('hex'),prompt='What is 17 + 25? Reply with the number, a space, then this exact marker: '+marker;
  await evaluate(`(()=>{document.querySelector('[data-tab="chat"]').click();document.getElementById('prompt').value=${JSON.stringify(prompt)};document.getElementById('composer').requestSubmit()})()`);
  await until(()=>evaluate("document.querySelectorAll('.msg.assistant').length>0&&document.getElementById('messages').getAttribute('aria-busy')==='false'"),180000,'actual generation');
  const result=await evaluate(`({text:document.querySelector('.msg.assistant:last-of-type .bubble')?.textContent||document.querySelector('.msg.assistant .bubble')?.textContent,provenance:JSON.parse(localStorage.getItem('conscios-lite-v1')||'{}').lastProvenance})`);
@@ -57,11 +74,18 @@ async function run(m){
  assert.equal(result.provenance?.provider?.modelId,m.model);assert.equal(result.provenance?.provider?.revision,m.revision);assert.equal(result.provenance?.provider?.remoteInference,false);
  assert.ok(result.provenance.requestId&&Number.isFinite(result.provenance.timing?.elapsedMs));
  const receipt={id:m.id,status:'generated',model:result.provenance.provider,elapsedMs:result.provenance.timing.elapsedMs,output:result.text,outputSha256:createHash('sha256').update(result.text).digest('hex'),arithmeticCorrect:/\b42\b/.test(result.text),markerRetained:result.text.includes(marker)};
- console.log('REAL_MODEL_RECEIPT '+JSON.stringify(receipt));return receipt;
+ console.log('REAL_MODEL_RECEIPT '+JSON.stringify(receipt));
+ const correction='Correction: calculate 17 + 26 instead. Reply with the number only.';
+ await evaluate("(()=>{document.getElementById('prompt').value="+JSON.stringify(correction)+";document.getElementById('composer').requestSubmit()})()");
+ await until(()=>evaluate("document.querySelectorAll('.msg.assistant').length>=2&&document.getElementById('messages').getAttribute('aria-busy')==='false'"),180000,'correction generation');
+ const second=await evaluate("({text:[...document.querySelectorAll('.msg.assistant .bubble')].at(-1)?.textContent,provenance:JSON.parse(localStorage.getItem('conscios-lite-v1')||'{}').lastProvenance})");
+ assert.ok(second.text&&!/^Runtime error:|^Stopped\.$/.test(second.text));assert.notEqual(second.provenance?.requestId,result.provenance.requestId);assert.equal(second.provenance?.provider?.modelId,m.model);
+ receipt.correction={output:second.text,correct:/^43[.!]?$/.test(second.text.trim()),changed:second.text!==result.text,elapsedMs:second.provenance.timing.elapsedMs};receipt.performance=perf;
+ console.log('REAL_MODEL_CORRECTION '+JSON.stringify(receipt.correction));return receipt;
  }finally{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('Browser closed'))}pending.clear();ws?.close();child.kill('SIGTERM');await new Promise(ok=>{if(child.exitCode!==null||child.signalCode!==null)ok();else{child.once('exit',ok);setTimeout(()=>{child.kill('SIGKILL');ok()},2000).unref()}});rmSync(dir,{recursive:true,force:true})}
 }
 try{
  for(const m of selected){try{receipts.push(await run(m))}catch(e){const receipt={id:m.id,status:'failed-or-blocked',reason:String(e.message)};receipts.push(receipt);console.error('REAL_MODEL_RECEIPT '+JSON.stringify(receipt))}}
  console.log('REAL_MODEL_MATRIX '+JSON.stringify(receipts));
- assert.ok(receipts.every(x=>x.status==='generated'),'One or more models did not execute successfully');
+ assert.ok(receipts.every(x=>x.status===(startupOnly?'startup-only':'generated')),'One or more models did not execute successfully');
 }finally{await new Promise(ok=>server.close(ok));rmSync(root,{recursive:true,force:true})}
