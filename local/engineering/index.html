@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ConsciOS · Engineering Studio</title>
+<style nonce="@@NONCE@@">
+*{box-sizing:border-box}body{margin:0;background:#0a1716;color:#dbece6;font:15px system-ui,sans-serif}main{max-width:980px;margin:auto;padding:20px}h1{font-size:24px;margin:8px 0}p{line-height:1.5;color:#b0c9c0}header{border-bottom:1px solid #294740;margin-bottom:16px}section{background:#122320;border:1px solid #294740;border-radius:12px;padding:16px;margin:12px 0}label{display:block;margin:8px 0}select,textarea,button{font:inherit;background:#0a1716;color:#dbece6;border:1px solid #43665b;border-radius:8px;padding:10px;width:100%;min-width:0}textarea,pre{font:13px ui-monospace,monospace;overflow-wrap:anywhere;white-space:pre-wrap}textarea{min-height:220px;resize:vertical}button{background:#91d9b7;color:#08231a;font-weight:650;cursor:pointer}button:disabled{opacity:.5}pre{max-height:45vh;overflow:auto;margin:8px 0}small{color:#b0c9c0}code{overflow-wrap:anywhere}.status{min-height:24px}a{color:#91d9b7}
+</style></head>
+<body><main><header><small>CONSCIOS / AMEE · LOCAL OPERATOR</small><h1>Engineering Studio</h1><p>Real, proposal-only MCP operations at a pinned trusted checkout. No independent model workers are launched by this interface.</p></header>
+<section><h2>Live connection</h2><p id="connection" role="status">Checking local subprocess…</p><pre id="summary"></pre></section>
+<section><h2>Execute a bounded operation</h2><label for="operation">Operation</label><select id="operation" disabled></select><label for="arguments">Explicit JSON arguments</label><textarea id="arguments" spellcheck="false" autocomplete="off">{}</textarea><button id="run" disabled>Run actual MCP call</button><p id="status" class="status" role="status"></p><pre id="result" aria-live="polite"></pre></section>
+<section><h2>Local expert execution and independent acceptance</h2><p>Expert selection needs signed reviewed evidence. A selected plan is not a running worker. Use the local batch command only after provisioning real reviewed model images, private evidence and per-job approvals.</p><pre>node scripts/amee-cognitive-local-batch.mjs prepare CONFIG NEW_OUTPUT
+node scripts/amee-cognitive-local-batch.mjs run CONFIG NEW_OUTPUT APPROVALS</pre><p>No model execution, repository mutation, authority escalation, automatic evidence admission or merge from this Studio.</p></section></main>
+<script nonce="@@NONCE@@">
+const token=@@TOKEN@@,sourceCommit=@@COMMIT@@,$=id=>document.getElementById(id);
+let busy=false;
+const request={task:'Inspect ownership of the Executive module',originRole:'Executive',paths:['cognition/executive/v0.mjs']};
+const plan={sourceCommit,request};
+const defaults={
+ amee_status:{},conscios_status:{},amee_inspect:{},amee_plan:plan,amee_context:plan,
+ amee_deliberate:{...plan,frames:[[{id:'operator-report-1',source:'Sensorium',kind:'uncertainty',novelty:.2,goalRelevance:.8,predictionError:.3,urgency:.1,confidence:.4}]],capacity:1,consultationBudget:1},
+ amee_select:{...plan,selection:{benchmarkSuite:'operator-configured-suite',budget:{memoryMiB:256,tokens:512,milliseconds:30000}}},
+ conscios_cognize:{observations:['Example operator observation']},conscios_experiment:{observations:['Example A','Example B']},
+ amee_compare:{suite:{id:'replace-with-preregistered-suite',sourceCommit,taskIds:['task-1'],conditions:['A','C'],protocolSha256:'REPLACE_WITH_ACTUAL_DIGEST'},observations:[]}
+};
+async function call(name,args){const response=await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json','X-AMEE-Token':token},body:JSON.stringify({name,args}),cache:'no-store'});const data=await response.json();if(!response.ok||data.error)throw Error(data.error||'MCP call failed');return data.result}
+function choose(){ $('arguments').value=JSON.stringify(defaults[$('operation').value]||{},null,2); }
+$('operation').onchange=choose;
+$('run').onclick=async()=>{if(busy)return;busy=true;$('run').disabled=true;$('status').textContent='Executing real local subprocess…';$('result').textContent='';try{const value=await call($('operation').value,JSON.parse($('arguments').value));$('result').textContent=JSON.stringify(value,null,2);$('status').textContent='Actual response received. Check its authority and evidence classification.'}catch(e){$('status').textContent=e.message}finally{busy=false;$('run').disabled=false}};
+(async()=>{try{const data=await call('conscios_status',{});if(data.sourceCommit!==sourceCommit)throw Error('Source changed');$('connection').textContent='Connected to '+sourceCommit.slice(0,12)+' via actual local MCP.';$('summary').textContent=JSON.stringify({transport:data.transport,modelInference:data.modelInference,workerDispatch:data.workerDispatch,reviewedRegistryConfigured:data.reviewedRegistryConfigured,permissions:data.permissions},null,2);for(const name of data.tools){const option=document.createElement('option');option.value=name;option.textContent=name;$('operation').append(option)}$('operation').disabled=false;$('run').disabled=false;choose()}catch(e){$('connection').textContent='Connection rejected: '+e.message}})();
+</script></body></html>
