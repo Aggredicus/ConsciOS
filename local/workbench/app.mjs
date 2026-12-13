@@ -1,7 +1,7 @@
 const $=id=>document.getElementById(id);
 const STORE='conscios-lite-v1';
 const encoder=new TextEncoder;
-const models=[{id:'smollm2-135m-instruct',label:'SmolLM2 135M · 117 MB'},{id:'qwen3-0.6b',label:'Qwen3 0.6B · 570 MB'}];
+const models=[{id:'smollm2-135m-instruct',label:'SmolLM2 135M · 117 MB'},{id:'qwen3-0.6b',label:'Qwen3 0.6B · 570 MB'},{id:'qwen2.5-1.5b-instruct',label:'Qwen2.5 1.5B · 1.22–1.79 GB (experimental)',large:true},{id:'qwen3-1.7b',label:'Qwen3 1.7B · 1.43–2.15 GB (experimental)',large:true}];
 const saved=loadSaved();
 const state={
   messages:Array.isArray(saved.messages)?saved.messages.slice(-24):[],
@@ -28,7 +28,7 @@ function setHeader(text,tone=''){
   $('runtimeLabel').textContent=text;$('runtimeDot').className=`dot ${tone}`.trim();
 }
 function setBusy(value){
-  state.busy=value;$('send').textContent=value?'Stop':'Send';$('send').classList.toggle('danger',value);$('prompt').disabled=value;
+  state.busy=value;$('loadBrowser').disabled=value;$('chooseBrowser').disabled=value;$('chooseExo').disabled=value;$('connectExo').disabled=value;$('send').textContent=value?'Stop':'Send';$('send').classList.toggle('danger',value);$('prompt').disabled=value;
   $('messages').setAttribute('aria-busy',String(value));
 }
 let landscapeMounted=false;
@@ -70,7 +70,7 @@ function chooseProvider(kind,provider=null){
 }
 function responseBudget(p){
   const d=/\b(comprehensive|detailed|thorough|tutorial|step.?by.?step|analy[sz]e|implement|code|compare|research)\b/i.test(p),m=d||p.length>220||/[\n{}\[\]]/.test(p);
-  return {initialLease:d?2048:m?1024:512,smallGrant:512,largeGrant:1536,hardLimit:state.providerKind==='exo'||$('browserModel')?.value==='qwen3-0.6b'?8192:4096};
+  return {initialLease:d?2048:m?1024:512,smallGrant:512,largeGrant:1536,hardLimit:state.providerKind==='exo'?8192:models.find(m=>m.id===$('browserModel')?.value)?.large?512:$('browserModel')?.value==='qwen3-0.6b'?8192:4096};
 }
 function conversationInput(){
   const [maxMessages,maxBytes]=state.providerKind==='browser'?[7,6000]:[11,16000],source=state.messages,last=source.at(-1);
@@ -131,12 +131,15 @@ const exoRuntime=()=>import('./exo-runtime.mjs');
 
 function progressValue(e){const n=Number(e?.progress);return Number.isFinite(n)?Math.max(0,Math.min(100,n<=1?n*100:n)):null}
 async function loadBrowser(){
-  $('loadBrowser').disabled=true;$('browserProgress').hidden=false;tone($('browserStatus'),'Starting…','warn');
+  if(state.busy||$('loadBrowser').disabled)return;
+  const modelId=$('browserModel').value;
+  if(models.find(m=>m.id===modelId)?.large&&!$('largeModelConsent').checked){tone($('browserStatus'),'Acknowledge the experimental download and memory requirements first.','warn');return;}
+  $('loadBrowser').disabled=true;$('browserModel').disabled=true;$('chooseBrowser').disabled=true;$('chooseExo').disabled=true;$('connectExo').disabled=true;$('browserProgress').hidden=false;tone($('browserStatus'),'Starting…','warn');
   try{
     state.browserProvider?.dispose?.();if(state.providerKind==='browser')state.provider=null;state.browserProvider=null;
     const runtime=await browserRuntime();
     const loaded=await runtime.loadBrowserProvider({
-      modelId:$('browserModel').value,
+      modelId,
       onProgress:event=>{
         const pct=progressValue(event);if(pct!==null)$('browserProgress').value=pct;
         const file=event?.file||event?.name||event?.status||'model';
@@ -147,7 +150,7 @@ async function loadBrowser(){
     state.browserProvider=loaded.provider;state.provider=loaded.provider;state.providerKind='browser';
     tone($('browserStatus'),`${loaded.manifest.label} ready on ${loaded.execution.device} · dedicated worker.`,'ok');
     tone($('runtimeStatus'),'Worker ready.','ok');setHeader(providerLabel(),'ok');save();
-  }finally{$('loadBrowser').disabled=false}
+  }finally{$('loadBrowser').disabled=false;$('browserModel').disabled=false;$('chooseBrowser').disabled=false;$('chooseExo').disabled=false;$('connectExo').disabled=false}
 }
 
 function defaultExoEndpoint(){
@@ -175,6 +178,7 @@ function resizePrompt(){
 async function init(){
   $('browserModel').innerHTML=models.map(model=>`<option value="${model.id}">${model.label}</option>`).join('');
   const preferredModel=saved.browserModel;if(preferredModel&&models.some(model=>model.id===preferredModel))$('browserModel').value=preferredModel;
+  const updateModelNotice=()=>{const large=Boolean(models.find(m=>m.id===$('browserModel').value)?.large);$('largeModelNotice').hidden=!large;$('largeModelConsent').checked=false};$('browserModel').addEventListener('change',updateModelNotice);updateModelNotice();
   $('exoEndpoint').value=defaultExoEndpoint();const safeExo=safeHttpOrigin($('exoEndpoint').value);if(safeExo)$('openExo').href=safeExo;else $('openExo').removeAttribute('href');
   if(state.lastProvenance)$('provenance').textContent=JSON.stringify(state.lastProvenance,null,2);
   renderMessages();
