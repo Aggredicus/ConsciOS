@@ -48,6 +48,7 @@ export class BrowserTransformersHost {
     try{
       this.module=await this.importTransformers(TRANSFORMERS_JS_BROWSER_URL);
       if(typeof this.module?.pipeline!=='function')throw new Error('Transformers.js pipeline export unavailable');
+      if(this.module.env&&globalThis.caches){this.module.env.useBrowserCache=true;this.module.env.cacheKey='transformers-cache'}
       const progress_callback=event=>this.onProgress({phase:'download-load',...event});
       this.generator=await this.module.pipeline(this.manifest.task,this.manifest.model,{
         device:this.device,dtype:this.dtype,revision:this.manifest.revision,progress_callback
