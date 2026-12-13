@@ -1,6 +1,6 @@
 const $=id=>document.getElementById(id);
 const STORE='conscios-lite-v1';
-const encoder=new TextEncoder;
+let readLimits=()=>({}),limitsFor,makeInput;
 let models=[],isBrowserModel=()=>false,journal;
 const saved=loadSaved();
 const state={
@@ -67,20 +67,6 @@ function chooseProvider(kind,provider=null){
   else setHeader(kind==='browser'?'browser':'exo · connect','warn');
   save();
 }
-function responseBudget(p){
-  const d=/\b(comprehensive|detailed|thorough|tutorial|step.?by.?step|analy[sz]e|implement|code|compare|research)\b/i.test(p),m=d||p.length>220||/[\n{}\[\]]/.test(p);
-  return {initialLease:d?2048:m?1024:512,smallGrant:512,largeGrant:1536,hardLimit:state.providerKind==='exo'?8192:models.find(m=>m.id===$('browserModel')?.value)?.large?512:$('browserModel')?.value==='qwen3-0.6b'?8192:4096};
-}
-function conversationInput(){
-  const [maxMessages,maxBytes]=state.providerKind==='browser'?[7,6000]:[11,16000],source=state.messages,last=source.at(-1);
-  let selected=last?.role==='user'?[last]:[],used=selected.length?encoder.encode(last.content).byteLength:0;
-  for(let i=source.length-2;i>0&&selected.length+2<=maxMessages;i-=2){
-    const user=source[i-1],assistant=source[i];if(user?.role!=='user'||assistant?.role!=='assistant')break;
-    const pairBytes=encoder.encode(user.content).byteLength+encoder.encode(assistant.content).byteLength;
-    if(used+pairBytes>maxBytes)break;selected=[user,assistant,...selected];used+=pairBytes;
-  }
-  const budget=responseBudget(last?.content??'');return {input:{requestId:`chat-${safeId()}`,requestingModule:'Expression',inferenceType:'conversation',contextManifest:[],causalSourceIds:[],conversationMessages:selected.map(({role,content})=>({role,content})),maxResponseUnits:budget.hardLimit,outputBudget:budget,expectedEpistemicStatus:'inference',hiddenContextPolicy:'none'},context:{candidateMessages:source.length,selectedMessages:selected.length,selectedBytes:used,maxMessages,maxBytes,budget}};
-}
 function latencyLabel(timing){
   const first=timing?.ttftMs,total=timing?.elapsedMs;
   if(Number.isFinite(first))return `${(first/1000).toFixed(first<1000?2:1)}s first · ${(total/1000).toFixed(total<1000?2:1)}s total`;
@@ -102,8 +88,9 @@ async function sendMessage(text){
     return;
   }
   pushMessage({role:'user',content:prompt});state.lastProvenance=null;save();renderMessages();$('prompt').value='';resizePrompt();setBusy(true);
-  const request=conversationInput(),live=streamBubble();journal?.begin({...request.context,requestId:request.input.requestId,model:providerLabel()});setHeader('responding…','warn');
+  const live=streamBubble();setHeader('responding…','warn');
   try{
+    const loaded=state.browserProvider?.provenance?.().modelId,selected=models.find(m=>m.id===state.loadedModelId),prefs=readLimits();const request=makeInput(state,limitsFor(prefs,{large:state.providerKind==='browser'&&!!selected?.large,exo:state.providerKind==='exo',smallQwen:state.providerKind==='browser'&&state.loadedModelId==='qwen3-0.6b'}),safeId);journal?.begin({...request.context,requestId:request.input.requestId,model:loaded||providerLabel()});
     const result=await state.provider.infer(request.input,{onText:chunk=>live.push(String(chunk??''))});live.remove();
     if(result.status==='cancelled'){
       pushMessage({role:'assistant',content:'Stopped.',provider:'system'});
@@ -137,7 +124,7 @@ async function loadBrowser(){
     const prior=state.browserProvider;if(state.providerKind==='browser')state.provider=null;state.browserProvider=null;await prior?.dispose?.();
     const runtime=await browserRuntime();
     const loaded=await runtime.loadBrowserProvider({
-      modelId,
+      modelId,ggufContext:limitsFor(readLimits()).ggufContext,
       onProgress:event=>{
         const pct=progressValue(event);if(pct!==null)$('browserProgress').value=pct;
         const file=event?.file||event?.name||event?.status||'model';
@@ -145,7 +132,7 @@ async function loadBrowser(){
       }
     });
     $('browserBackend').textContent=loaded.execution.reason;
-    state.browserProvider=loaded.provider;state.provider=loaded.provider;state.providerKind='browser';
+    state.loadedModelId=modelId;state.browserProvider=loaded.provider;state.provider=loaded.provider;state.providerKind='browser';
     tone($('browserStatus'),`${loaded.manifest.label} ready on ${loaded.execution.device} · local runtime.`,'ok');
     tone($('runtimeStatus'),'Worker ready.','ok');setHeader(providerLabel(),'ok');save();
   }finally{$('loadBrowser').disabled=false;$('browserModel').disabled=false;$('chooseBrowser').disabled=false;$('chooseExo').disabled=false;$('connectExo').disabled=false}
@@ -174,14 +161,16 @@ function resizePrompt(){
 async function init(){
   const catalog=await import('./model-catalog.mjs');
   ({models,isBrowser:isBrowserModel}=catalog.mountModelCatalog($('browserModel'),$('loadBrowser'),saved.browserModel));
-  performance.mark('conscios-catalog-ready');
+
   $('exoEndpoint').value=defaultExoEndpoint();const safeExo=safeHttpOrigin($('exoEndpoint').value);if(safeExo)$('openExo').href=safeExo;else $('openExo').removeAttribute('href');
   if(state.lastProvenance)$('provenance').textContent=JSON.stringify(state.lastProvenance,null,2);
   renderMessages();
   $('browserBackend').textContent='Auto · WebGPU / WASM';
   const params=new URLSearchParams(location.search);
   const requested=params.get('provider')||saved.preferredProvider||'auto';
+  const settings=await import('./resource-settings.mjs');limitsFor=settings.effectiveSettings;readLimits=settings.mountResourceSettings($('clearChat').parentElement,localStorage,state);makeInput=(await import('./conversation-input.mjs')).conversationInput;
   journal=(await import('./session-logs.mjs')).mountSessionLogs({state,save,render:renderMessages,tone});
+  performance.mark('conscios-catalog-ready');
   if(requested==='exo'){
     chooseProvider('exo');
     try{await connectExo({quiet:true})}catch(error){tone($('exoStatus'),String(error?.message||error),'warn');tone($('runtimeStatus'),'exo unavailable · no fallback.','warn')}
