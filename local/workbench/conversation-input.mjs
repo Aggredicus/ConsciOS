@@ -13,11 +13,11 @@ export function conversationInput(state,limits,safeId){
   const overhead=encoder.encode(prefix+JSON.stringify([RULE])).length;
   const reference=referenceForChat(state,last?.content??'',Math.max(0,Math.min(2200,Math.floor(maxBytes/2),maxBytes-used-overhead)));
   const evidenceBytes=reference?overhead+encoder.encode(reference).length:0;
-  const manifest=reference?[RULE]:[];
+  const manifest=reference?[RULE]:[],parsed=reference?JSON.parse(reference):null;
   for(let i=source.length-2;i>0&&selected.length+2<=maxMessages;i-=2){
     const user=source[i-1],assistant=source[i];if(user?.role!=='user'||assistant?.role!=='assistant'||assistant.provider==='system')break;
     const pairBytes=encoder.encode(user.content).byteLength+encoder.encode(assistant.content).byteLength;
     if(used+pairBytes+evidenceBytes>maxBytes)break;selected=[user,assistant,...selected];used+=pairBytes;
   }
-  const budget=responseBudget(last?.content??'',limits);return {input:{requestId:`chat-${safeId()}`,requestingModule:'Expression',inferenceType:'conversation',contextManifest:manifest,causalSourceIds:[],conversationMessages:selected.map(({role,content},i)=>({role,content:reference&&i===selected.length-1?content+prefix+reference:content})),maxResponseUnits:budget.hardLimit,maxInputTokens:limits.inputTokens,outputBudget:budget,expectedEpistemicStatus:'inference',hiddenContextPolicy:'none'},context:{candidateMessages:source.length,selectedMessages:selected.length,selectedBytes:used+evidenceBytes,evidenceBytes,referenceSource:reference?(()=>{const d=JSON.parse(reference),f=d.source;return f?{repo:f.repo,path:f.path,commit:f.commit,blob:f.blob,startLine:f.startLine}:null})():null,maxMessages,maxBytes,budget}};
+  const budget=responseBudget(last?.content??'',limits);return {input:{requestId:`chat-${safeId()}`,requestingModule:'Expression',inferenceType:'conversation',contextManifest:manifest,causalSourceIds:[],conversationMessages:selected.map(({role,content},i)=>({role,content:reference&&i===selected.length-1?content+prefix+reference:content})),maxResponseUnits:budget.hardLimit,maxInputTokens:limits.inputTokens,outputBudget:budget,expectedEpistemicStatus:'inference',hiddenContextPolicy:'none'},context:{candidateMessages:source.length,selectedMessages:selected.length,selectedBytes:used+evidenceBytes,evidenceBytes,referenceSource:parsed?.source?(({repo,path,commit,blob,startLine})=>({repo,path,commit,blob,startLine}))(parsed.source):null,referenceGraph:parsed?.graph?{snapshot:parsed.graph.snapshot,nodeIds:parsed.graph.nodes.map(n=>n.id),partial:true}:null,maxMessages,maxBytes,budget}};
 }
