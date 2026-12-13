@@ -13,11 +13,12 @@ function workerClient(onProgress){
     if(message.type==='error'){pending.delete(message.requestId);entry.reject(new Error(message.message||'Browser worker error'));return}
     if(['ready','result','disposed'].includes(message.type)){pending.delete(message.requestId);entry.resolve(message);return}
   });
-  worker.addEventListener('error',event=>{const error=new Error(event.message||'Browser inference worker crashed');rejectAll(error)});
-  worker.addEventListener('messageerror',()=>rejectAll(new Error('Browser inference worker message could not be decoded.')));
+  const fatal=error=>{closed=true;worker.terminate();rejectAll(error)};
+  worker.addEventListener('error',event=>fatal(new Error(event.message||'Browser inference worker crashed')));
+  worker.addEventListener('messageerror',()=>fatal(new Error('Browser inference worker message could not be decoded.')));
   const call=(type,payload={},handlers={})=>new Promise((resolve,reject)=>{
     if(closed)return reject(new Error('Browser inference worker is closed.'));
-    const requestId=`w${++sequence}`;pending.set(requestId,{resolve,reject,...handlers});worker.postMessage({type,requestId,...payload});
+    const requestId=`w${++sequence}`;pending.set(requestId,{resolve,reject,...handlers});try{worker.postMessage({type,requestId,...payload})}catch(error){fatal(error)}
   });
   return {
     call,
