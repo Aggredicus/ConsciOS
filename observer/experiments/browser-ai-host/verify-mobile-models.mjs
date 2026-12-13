@@ -20,3 +20,5 @@ for(const id of ['qwen2.5-1.5b-instruct','qwen3-1.7b']){
  assert.ok(readFileSync('local/workbench/app.mjs','utf8').includes(id));
 }
 console.log('Mobile model manifest and pagination regression passed; fixture repository responses only; no model downloaded or executed.');
+
+await import('./verify-mobile-layout.mjs');
