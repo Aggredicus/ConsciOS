@@ -97,7 +97,20 @@ async function run(m){
  await until(()=>evaluate("performance.timeOrigin!=="+JSON.stringify(oldOrigin)+"&&performance.getEntriesByName('conscios-catalog-ready').length>0"),20000,'recovery reload');
  const recovered=await evaluate("({journal:JSON.parse(localStorage.getItem('conscios-diagnostics-v1')),session:JSON.parse(localStorage.getItem('conscios-lite-v1')),settings:JSON.parse(localStorage.getItem('conscios-resource-settings-v1')),retry:!!document.getElementById('retryUnfinished')})");
  assert.equal(recovered.journal.pending,null);assert.ok(recovered.journal.errors.some(e=>e.kind==='interrupted-session'));assert.equal(recovered.session.messages[0].content,'Controlled interruption marker');assert.equal(recovered.settings.inputTokens,1024);assert.ok(recovered.retry);
- console.log('SESSION_UI_RECEIPT '+JSON.stringify({actualBrowser:true,settingsPersisted:true,clearCancelPreserved:true,clearConfirmed:true,exportBlobVerified:true,recoveryFromControlledMarker:true,actualCrash:false}));return receipt;
+ console.log('SESSION_UI_RECEIPT '+JSON.stringify({actualBrowser:true,settingsPersisted:true,clearCancelPreserved:true,clearConfirmed:true,exportBlobVerified:true,recoveryFromControlledMarker:true,actualCrash:false}));
+ // Real cache inventory, reload and targeted deletion in the same Chrome profile.
+ await evaluate("(()=>{document.querySelector('[data-tab=runtime]').click();document.getElementById('inspectModelCache').click()})()");
+ const cacheBefore=await until(async()=>{const r=await evaluate("document.getElementById('modelCacheStatus').dataset.result||null");return r&&JSON.parse(r)},60000,'cache inventory');
+ const kind=m.file?'gguf':'onnx';assert.equal(cacheBefore[kind].status,'observed');assert.ok(cacheBefore[kind].files>0,'No recognized cached model files');
+ await cdp('Network.enable');await cdp('Network.setBlockedURLs',{urls:['https://huggingface.co/'+m.model+'/resolve/*']});
+ await evaluate("(()=>{const s=document.getElementById('browserModel');s.value="+JSON.stringify(m.id)+";s.dispatchEvent(new Event('change'));document.getElementById('largeModelConsent').checked=true;document.getElementById('loadBrowser').click()})()");
+ await until(async()=>{const s=await evaluate("document.getElementById('browserStatus').textContent"),bad=await evaluate("document.getElementById('browserStatus').classList.contains('bad')");if(bad)throw Error(s);return s.includes('ready on')},600000,'reload cached model');
+ await cdp('Network.setBlockedURLs',{urls:[]});
+ await evaluate("(()=>{const old=window.confirm;window.confirm=()=>true;try{document.getElementById('clearModelCache').click()}finally{window.confirm=old}})()");
+ const cacheAfter=await until(async()=>{const r=await evaluate("document.getElementById('modelCacheStatus').dataset.result||null");return r&&JSON.parse(r)},60000,'clear cache');
+ assert.equal(cacheAfter[kind].status,'observed');assert.equal(cacheAfter[kind].files,0);
+ assert.equal(await evaluate("JSON.parse(localStorage.getItem('conscios-lite-v1')).messages[0].content"),'Controlled interruption marker');
+ console.log('MODEL_CACHE_RECEIPT '+JSON.stringify({backend:kind,filesBefore:cacheBefore[kind].files,filesAfter:cacheAfter[kind].files,reloaded:true,pageTargetModelURLBlocked:true,workerNetworkCoverageNotEstablished:true,conversationPreserved:true}));return receipt;
  }finally{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('Browser closed'))}pending.clear();ws?.close();child.kill('SIGTERM');await new Promise(ok=>{if(child.exitCode!==null||child.signalCode!==null)ok();else{child.once('exit',ok);setTimeout(()=>{child.kill('SIGKILL');ok()},2000).unref()}});rmSync(dir,{recursive:true,force:true})}
 }
 try{
