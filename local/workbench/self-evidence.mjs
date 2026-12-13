@@ -1,4 +1,5 @@
 // Public, operator-selected evidence only. Never a tool or authority channel.
+import {searchLandscape,landscapeNeighborhood} from '../../runtime/models/development-landscape-query.mjs';
 const enc=new TextEncoder(),size=x=>enc.encode(x).length;
 const sha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x);
 const validPart=x=>/^[\w. @()+-]+$/.test(x)&&x!=='.'&&x!=='..';
@@ -37,12 +38,45 @@ export async function readSource(repo,path,get=github){
  if(actual!==entry.sha)throw Error('Blob digest mismatch');
  return {repo:repo.full_name,path,commit,blob:actual,text:new TextDecoder('utf-8',{fatal:true}).decode(raw)}
 }
+
+// Only canonical public collector snapshots; never infer visibility from a raw import.
+export function publicGraph(a){
+ if(a?.kind!=='conscios-development-landscape'||a.version!==1||a.source?.visibilityScope!=='public-only'||!Array.isArray(a.repositories)||!a.repositories.length||a.repositories.length>2000||!Array.isArray(a.nodes)||a.nodes.length>60000||!Array.isArray(a.edges)||a.edges.length>150000)return null;
+ const clip=(x,n=180)=>typeof x==='string'?x.slice(0,n):'';
+ const valid=x=>typeof x==='string'&&x.length>0&&x.length<=256;
+ if(!a.repositories.every(r=>r?.visibility==='public'&&valid(r.id)&&publicRepo({private:false,full_name:r.fullName})))return null;
+ const repos=new Set(a.repositories.map(r=>r.id)),names=new Map(a.repositories.map(r=>[r.id,r.fullName])),nodes=[],seen=new Set();
+ for(const n of a.nodes){
+  if(!n||!valid(n.id)||seen.has(n.id))return null;
+  seen.add(n.id);
+  if(!repos.has(n.repo))continue;
+  nodes.push({id:n.id,repo:n.repo,type:clip(n.type,50),label:clip(n.label),properties:{path:clip(n.properties?.path),sha:clip(n.properties?.sha,64),tipSha:clip(n.properties?.tipSha,64),repository:names.get(n.repo)}});
+ }
+ const ids=new Set(nodes.map(n=>n.id)),edges=[];
+ for(const e of a.edges)if(e&&ids.has(e.source)&&ids.has(e.target))edges.push({source:e.source,target:e.target,type:clip(e.type,60),confidence:Number.isFinite(e.confidence)&&e.confidence>=0&&e.confidence<=1?e.confidence:null});
+ return {nodes,edges,repositoryCount:repos.size,landscapeHash:clip(a.landscapeHash,64),truncated:a.source.truncated!==false};
+}
+function graphEvidence(g,prompt){
+ const terms=[...words(prompt)].filter(w=>!['what','which','your','about','does','could','should','have','tell','with','from','that','this','the','are','for','can','how'].includes(w)).slice(0,4);
+ let found=searchLandscape(g,{query:prompt.slice(0,160),limit:2});
+ for(const q of terms){if(found.length>=2)break;for(const n of searchLandscape(g,{query:q,limit:2}))if(!found.some(x=>x.id===n.id)&&found.length<2)found.push(n)}
+ if(!found.length)found=searchLandscape(g,{type:'Repository',limit:2});
+ const near=found.length?landscapeNeighborhood(g,{nodeId:found[0].id,depth:1,limit:4}):{nodes:[],edges:[]};
+ const nodes=[...new Map([...found,...near.nodes].map(n=>[n.id,n])).values()].slice(0,4),ids=new Set(nodes.map(n=>n.id));
+ return {snapshot:g.landscapeHash,trust:'operator-selected public snapshot; claims not independently verified',repositoryCount:g.repositoryCount,graphNodeCount:g.nodes.length,graphEdgeCount:g.edges.length,sourceTruncated:g.truncated,partial:true,nodes,edges:near.edges.filter(e=>ids.has(e.source)&&ids.has(e.target)).slice(0,4)};
+}
+
 export function referenceForChat(state,prompt,limit){
- const s=readState?.(),allowed=state.providerKind==='browser'&&s&&!s.artifact&&approval?.repos===s.repos&&approval?.scan===s.scan;
+ const s=readState?.(),allowed=state.providerKind==='browser'&&s&&approval?.repos===s.repos&&approval?.scan===s.scan&&approval?.artifact===s.artifact;
  const selfQuery=/\b(self|repository|repositories|github|landscape|conscios|code|architecture|capabilities|improv\w*|goals?)\b/i.test(prompt);
  if(!allowed&&!selfQuery)return '';
  const data={app:'ConsciOS',tabs:['Chat','Runtime','Landscape'],provider:state.providerKind??null,model:String(state.provider?.provenance?.()?.modelId??'').slice(0,130),scope:'Read-only reference. No tool execution, file writes or autonomous repository access. No demonstrated consciousness.'};
- if(allowed){
+ if(allowed&&approval.graph){
+  data.graph=graphEvidence(approval.graph,prompt);
+  while(data.graph.edges.length&&size(json(data))>limit)data.graph.edges.pop();
+  while(data.graph.nodes.length&&size(json(data))>limit){data.graph.nodes.pop();const ids=new Set(data.graph.nodes.map(n=>n.id));data.graph.edges=data.graph.edges.filter(e=>ids.has(e.source)&&ids.has(e.target))}
+  if(size(json(data))>limit)delete data.graph;
+ }else if(allowed){
   const q=words(prompt),rows=s.repos.filter(publicRepo);data.publicRepositoryCount=rows.length;
   const rank=rows.map(r=>({r,n:score(q,r.full_name+' '+String(r.description??'').slice(0,400))+(r===s.selected?100:0)+(/\/ConsciOS$/i.test(r.full_name)?50:0)})).sort((a,b)=>b.n-a.n);
   data.repositories=rank.slice(0,6).map(({r})=>({name:r.full_name.slice(0,140),description:String(r.description??'').slice(0,100)}));
@@ -55,9 +89,9 @@ export function referenceForChat(state,prompt,limit){
 }
 export function mountSelfEvidence(root,read){
  readState=read;const el=root.ownerDocument.createElement('details');el.className='card';
- el.innerHTML='<summary>Chat self & repository evidence</summary><p>Public inventory and selected source excerpts only, for browser models. Replies and exports may retain excerpts. Review before sharing. Imported/private data is excluded.</p><button type="button">Enable current public snapshot</button> <button type="button">Disable</button><p>Read selected repository file at its resolved commit.</p><input aria-label="Source path" value="README.md"><button type="button">Read source</button><p role="status"></p>';
+ el.innerHTML='<summary>Chat self & repository evidence</summary><p>Public inventory, selected source, or a public collector graph for browser models. Review the snapshot before enabling; replies and exports can retain excerpts. Private or unknown-visibility graphs are excluded.</p><button type="button">Enable current public snapshot</button> <button type="button">Disable</button><p>Read selected repository file at its resolved commit.</p><input aria-label="Source path" value="README.md"><button type="button">Read source</button><p role="status"></p>';
  const [enable,disable,load]=el.querySelectorAll('button'),path=el.querySelector('input'),status=el.querySelector('[role=status]');let epoch=0;
- enable.onclick=()=>{const s=read();epoch++;file=null;approval=null;if(s.artifact||!s.repos.length){status.textContent='Load a public GitHub snapshot first.';return}approval={repos:s.repos,scan:s.scan};status.textContent='Enabled for this snapshot. New scans require approval.'};
+ enable.onclick=()=>{const s=read();epoch++;file=null;approval=null;const graph=s.artifact?publicGraph(s.artifact):null;if((s.artifact&&!graph)||!s.repos.length){status.textContent='Load public GitHub inventory or a canonical public collector graph first.';return}approval={repos:s.repos,scan:s.scan,artifact:s.artifact,graph};status.textContent='Enabled for this snapshot. New scans require approval.'};
  disable.onclick=()=>{epoch++;approval=file=null;status.textContent='Disabled; previous replies remain.'};
  load.onclick=async()=>{const s=read(),selection=s.selected,scan=s.scan,repos=s.repos,t=++epoch;file=null;if(s.artifact||approval?.repos!==s.repos||approval?.scan!==s.scan){status.textContent='Enable the current snapshot first.';return}load.disabled=true;try{const source=await readSource(selection,path.value);if(epoch===t&&read().selected===selection&&read().scan===scan&&read().repos===repos&&approval?.scan===scan&&approval?.repos===repos){file={selection,scan,source};status.textContent=source.path+' @ '+source.commit.slice(0,12)+' ready for chat.'}}catch(e){if(epoch===t)status.textContent=e.message}finally{load.disabled=false}};
  root.prepend(el)
