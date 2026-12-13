@@ -137,3 +137,11 @@ try{
 }finally{
   await new Promise(resolve=>server.close(resolve));
 }
+
+const {resolveExoLaunch}=await import('../../../scripts/exo-launch-options.mjs');
+assert.equal(resolveExoLaunch({platform:'linux',backend:'cuda12',namespace:'home-cluster'}).extra,'mlx-cuda12');
+assert.equal(resolveExoLaunch({platform:'linux',backend:'cuda13'}).extra,'mlx-cuda13');
+assert.equal(resolveExoLaunch({platform:'darwin'}).extra,'mlx');
+assert.equal(resolveExoLaunch({platform:'win32',connectOnly:true,endpoint:'http://192.168.1.2:52415/'}).endpoint,'http://192.168.1.2:52415');
+for(const options of [{platform:'darwin',backend:'cuda12'},{platform:'linux',connectOnly:true,backend:'cpu'},{platform:'linux',connectOnly:true,endpoint:'https://user:pass@example.test'},{platform:'linux',backend:'cuda13',skipSetup:true},{platform:'linux',namespace:'bad name'},{platform:'linux',endpoint:'http://localhost:52415'},{platform:'linux',forceSetup:true,skipSetup:true}])assert.throws(()=>resolveExoLaunch(options));
+console.log('exo launch option contracts passed; no hardware or external endpoint tested.');
