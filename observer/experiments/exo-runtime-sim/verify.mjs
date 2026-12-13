@@ -3,7 +3,7 @@ import http from 'node:http';
 import {createExoInferenceProvider} from '../../../runtime/models/exo-provider.mjs';
 
 const modelId='mlx-community/Qwen3-sim';
-let placed=false,streamMode='normal',holdPlacement=false,placementWaiting=false;
+let placed=false,streamMode='normal',holdPlacement=false,placementWaiting=false,versionMode='observed';
 const requests=[];
 
 function json(res,status,payload){
@@ -34,6 +34,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(url.pathname==='/node_id')return json(res,200,{node_id:'node-sim'});
   if(url.pathname==='/state')return json(res,200,state());
+  if(url.pathname==='/v1/devices-on-other-versions'){if(versionMode==='old')return json(res,404,{});return json(res,200,{wireVersion:7,buildId:'fixture-build',devices:[{reason:'build',addresses:['fixture-address']},{reason:'wire_version',addresses:['fixture-address-2']}]})}
   if(url.pathname==='/v1/feature-flags')return json(res,200,{disaggregation:false});
   if(url.pathname==='/v1/models')return json(res,200,{object:'list',data:[{id:modelId,object:'model'}]});
   if(url.pathname==='/place_instance'&&req.method==='POST'){
@@ -86,6 +87,9 @@ try{
   const capabilities=await provider.connect();
   assert.equal(capabilities.status,'ready');
   assert.equal(capabilities.cluster.nodeCount,1);
+  assert.deepEqual(capabilities.versionCompatibility,{status:'observed',deviceCount:2,wireVersion:7,reasons:{wire_version:1,build:1,older_exo:0,other:0}});
+  assert.ok(!JSON.stringify(capabilities.versionCompatibility).includes('fixture-address'));
+  versionMode='old';assert.deepEqual((await provider.refreshRuntime()).versionCompatibility,{status:'unsupported',deviceCount:null});
   assert.equal(capabilities.cluster.nodes[0].name,'Simulated desktop');
   assert.equal(capabilities.cluster.nodes[0].ramTotalBytes,128*1024**3);
   assert.equal(capabilities.cluster.nodes[0].ramAvailableBytes,96*1024**3);
