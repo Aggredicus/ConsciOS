@@ -30,11 +30,11 @@ function workerClient(onProgress){
   };
 }
 
-export async function loadBrowserProvider({modelId,ggufContext=2048,onProgress=()=>{}}={}){
-  if(['gemma4-e2b','gemma4-e4b','qwen3.5-4b','qwen3.5-9b','gemma4-12b'].includes(modelId))return (await import('./gguf-runtime.mjs')).loadGgufProvider({modelId,ggufContext,onProgress});
+export async function loadBrowserProvider({modelId,ggufContext=2048,cacheOnly=false,onProgress=()=>{}}={}){
+  if(['gemma4-e2b','gemma4-e4b','qwen3.5-4b','qwen3.5-9b','gemma4-12b'].includes(modelId))return (await import('./gguf-runtime.mjs')).loadGgufProvider({modelId,ggufContext,cacheOnly,onProgress});
   const client=workerClient(onProgress);
   try{
-    const ready=await client.call('load',{modelId},{onProgress});
+    const ready=await client.call('load',{modelId,cacheOnly},{onProgress});
     const provenance=()=>ready.provenance;
     const provider={
       id:'browser-local',provenance,cancel:()=>client.cancel(),dispose:()=>client.dispose(),
