@@ -194,6 +194,22 @@ for(const forbidden of ['apiKey','API_KEY','githubToken','GITHUB_TOKEN'])assert.
 
 console.log('Compact ConsciOS verification passed: Chat/Runtime/Landscape UX, lazy development topology, dedicated-worker browser inference, explicit exo inference, bounded local persistence, responsive mobile shell, and strict source-size budgets.');
 
+
+{
+ const {conversationInput}=await import('../../../local/workbench/conversation-input.mjs');
+ const state={messages:[{role:'user',content:'Find harmonic music'}],providerKind:'browser',provider:{provenance:()=>({modelId:'fixture'})},publicRepos:[{private:false,full_name:'Aggredicus/ConsciOS',description:'local AI'},{private:false,full_name:'Aggredicus/Music',description:'harmonic music'},{private:true,full_name:'secret/repo',description:'harmonic music'}]};
+ const limits={historyPairs:0,contextBytes:2000,outputTokens:128,inputTokens:1024};
+ const req=conversationInput(state,limits,()=> 'fixture');
+ const facts=req.input.contextManifest[0].content;
+ assert.deepEqual(facts.tabs,['Chat','Runtime','Landscape']);assert.equal(facts.model,'fixture');assert.equal(facts.publicCount,2);
+ assert.ok(facts.matches.some(r=>r[0]==='Aggredicus/Music'));assert.ok(!JSON.stringify(facts).includes('secret/repo'));
+ assert.ok(req.context.selectedBytes<=limits.contextBytes);
+ assert.equal(conversationInput({...state,publicRepos:[]},limits,()=> 'fixture').input.contextManifest[0].content.publicCount,null);
+ const tiny=conversationInput(state,{...limits,contextBytes:50},()=> 'fixture');
+ assert.equal(tiny.input.contextManifest.length,0);assert.equal(tiny.input.conversationMessages[0].content,'Find harmonic music');
+ console.log('Compact app awareness and public inventory fixtures passed; no model inference measured.');
+}
+
 await import('./verify-isolated-host.mjs');
 
 await import('./verify-device-launch.mjs');
