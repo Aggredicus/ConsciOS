@@ -83,7 +83,7 @@ function conversationInput(){
   const budget=responseBudget(last?.content??'');return {input:{requestId:`chat-${safeId()}`,requestingModule:'Expression',inferenceType:'conversation',contextManifest:[],causalSourceIds:[],conversationMessages:selected.map(({role,content})=>({role,content})),maxResponseUnits:budget.hardLimit,outputBudget:budget,expectedEpistemicStatus:'inference',hiddenContextPolicy:'none'},context:{candidateMessages:source.length,selectedMessages:selected.length,selectedBytes:used,maxMessages,maxBytes,budget}};
 }
 function latencyLabel(timing){
-  const first=Number(timing?.ttftMs),total=Number(timing?.elapsedMs);
+  const first=timing?.ttftMs,total=timing?.elapsedMs;
   if(Number.isFinite(first))return `${(first/1000).toFixed(first<1000?2:1)}s first · ${(total/1000).toFixed(total<1000?2:1)}s total`;
   if(Number.isFinite(total))return `${(total/1000).toFixed(total<1000?2:1)}s total`;
   return '';
@@ -179,6 +179,7 @@ function resizePrompt(){
 async function init(){
   const catalog=await import('./model-catalog.mjs');
   ({models,isBrowser:isBrowserModel}=catalog.mountModelCatalog($('browserModel'),$('loadBrowser'),saved.browserModel));
+  performance.mark('conscios-catalog-ready');
   $('exoEndpoint').value=defaultExoEndpoint();const safeExo=safeHttpOrigin($('exoEndpoint').value);if(safeExo)$('openExo').href=safeExo;else $('openExo').removeAttribute('href');
   if(state.lastProvenance)$('provenance').textContent=JSON.stringify(state.lastProvenance,null,2);
   renderMessages();
