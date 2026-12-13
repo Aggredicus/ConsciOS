@@ -16,7 +16,7 @@ Use digest-pinned images for experiments requiring exact environment identity. A
 
 ## Browser CI compatibility candidate
 
-As of 2026-12-13 the npm latest stable Playwright version is 1.66.0 (https://registry.npmjs.org/playwright/latest); its installation documentation lists Ubuntu 24.04 and 26.04 and supported Node versions (https://playwright.dev/docs/intro). The currently accepted Browser AI Host workflow uses ubuntu-latest, Node 22 and Playwright 1.55.0. Chromium installation failed on Ubuntu 26.04. The proposed replacement is Ubuntu 26.04 LTS with Playwright 1.66.0, retaining the existing Node 22 line only for the isolated compatibility repair; pin its current security-patched 22.24.0 release. Evaluate the newest active Node LTS separately to avoid conflating OS/browser and runtime changes. The candidate preserves the actual browser tests and model requirements. This is a candidate baseline, not a tested or security-certified release.
+As of 2026-12-13 the npm latest stable Playwright version is 1.66.0 (https://registry.npmjs.org/playwright/latest); its installation documentation lists Ubuntu 24.04 and 26.04 and supported Node versions (https://playwright.dev/docs/intro). The currently accepted Browser AI Host workflow uses ubuntu-latest, Node 22 and Playwright 1.55.0. Chromium installation failed on Ubuntu 26.04. The proposed replacement is Ubuntu 26.04 LTS with Playwright 1.66.0, retaining the existing Node 22 line only for the isolated compatibility repair; pin its current security-patched 22.24.0 release. Temporary Node exception (proposed): Executive owns a separate migration review by 2026-12-20; reason: isolate OS/browser compatibility from runtime-major changes. Compensating control: use current security-patched Node 22.24.0, preserve all tests, and reassess immediately if an advisory affects that release. Evaluate the newest active Node LTS in a separate candidate. The candidate preserves the actual browser tests and model requirements. This is a candidate baseline, not a tested or security-certified release.
 
 Ubuntu release support: https://ubuntu.com/about/release-cycle ; GitHub runner availability: https://github.com/actions/runner-images/issues/14747 ; Node 22 security patch: https://nodejs.org/en/blog/release/v22.24.0/ .
 
@@ -24,6 +24,8 @@ For the Guardian-owned workflows that install Playwright, review the explicit ch
 
 ```yaml
 runs-on: ubuntu-26.04
+# In the existing actions/setup-node step:
+# node-version: '22.24.0'
 ```
 
 ```sh
@@ -32,6 +34,6 @@ npm install --no-save --no-package-lock --ignore-scripts playwright@1.66.0
 node scripts/verify-browser-dependency-baseline.mjs
 ```
 
-Use the actual existing installation location and preserve every existing test. The preflight checks the observed OS, architecture, Node major, exact Playwright version and actual Chromium launch and page evaluation. It does not substitute for dependency integrity review, a committed lockfile, a vulnerability scan, real-model tests, mobile UX tests or swarm pairing tests. Pinning and upgrade together should be compared with the last working baseline and actual runner receipts. The two protected workflows remain unchanged until Guardian review; see issue #167. No skip, allow-failure or runner fallback.
+Use the actual existing installation location and preserve every existing test. The preflight checks the observed OS, architecture, exact Node and Playwright versions and actual Chromium launch and page evaluation. It does not substitute for dependency integrity review, a committed lockfile, a vulnerability scan, real-model tests, mobile UX tests or swarm pairing tests. Pinning and upgrade together should be compared with the last working baseline and actual runner receipts. The two protected workflows remain unchanged until Guardian review; see issue #167. No skip, allow-failure or runner fallback.
 
 Rollback means reverting the candidate dependency change only to a supported and reviewed baseline, not reinstating a known incompatible environment. Reassess dependencies on relevant advisories, upstream support changes and release planning. Automatic updating or merge authority is not granted.
