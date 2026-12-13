@@ -115,13 +115,15 @@ export class BrowserTransformersHost {
       }catch{}
       const finishReason=this.cancelRequested?'cancelled':outputTokenCount!==null&&outputTokenCount>=maxNewTokens-2?'length':'stop';
       const outputHash=measureBoundary?await sha256Text(finalText):null;
-      return {
+      const result={
         status:this.cancelRequested?'cancelled':'ok',text:finalText,
         contextArtifactIds:declared.map(x=>x.artifactId),
         provenance:this.provenance(),
         telemetry:{elapsedMs:Math.round(ended-started),ttftMs:firstChunkAt===null?null:Math.round(firstChunkAt-started),streamed:Boolean(streamer),outputTokenCount,finishReason,
-          inferenceBoundary:{messageCount:messages.length,inputHash,renderedPromptHash,inputTokenCount,outputHash,contextBudget}}
+          inferenceBoundary:{messageCount:messages.length,inputHash,renderedPromptHash,inputTokenCount,outputHash}}
       };
+      result.telemetry.inferenceBoundary.contextBudget=contextBudget;
+      return result;
     }catch(error){
       if(/destroy/i.test(String(error?.message||error))){this.generator=null;this.state='idle';throw new Error(`WebGPU generation resource reset required: ${error?.message||error}`)}
       throw error;
