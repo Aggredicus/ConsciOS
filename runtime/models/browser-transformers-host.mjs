@@ -1,3 +1,4 @@
+import {fitConversationBudget} from './conversation-budget.mjs';
 import {assertValidModelManifest} from './model-manifest-validation.mjs';
 
 export const TRANSFORMERS_JS_VERSION='4.3.0';
@@ -62,12 +63,12 @@ export class BrowserTransformersHost {
 
   cancel(){this.cancelRequested=true}
 
-  async generate({userText,messages:providedMessages=null,contextManifest=[],maxNewTokens=this.manifest.defaultMaxNewTokens,onText=()=>{},doSample=false,measureBoundary=true}={}){
+  async generate({userText,messages:providedMessages=null,contextManifest=[],maxNewTokens=this.manifest.defaultMaxNewTokens,onText=()=>{},doSample=false,measureBoundary=true,maxInputTokens=null}={}){
     if(providedMessages!==null&&!Array.isArray(providedMessages))throw new TypeError('messages must be an array');
     if(!this.generator)await this.load();
     if(providedMessages===null&&(typeof userText!=='string'||!userText.trim()))throw new TypeError('userText is required');
     const declared=serializeDeclaredContext(contextManifest);
-    const messages=providedMessages?providedMessages.map(x=>({role:x.role,content:String(x.content??'')})):[];
+    let messages=providedMessages?providedMessages.map(x=>({role:x.role,content:String(x.content??'')})):[];
     if(declared.length){
       const contextMessage={role:'system',content:`Declared ConsciOS context artifacts (and only these artifacts):\n${JSON.stringify(declared)}`};
       let insertAt=0;while(messages[insertAt]?.role==='system')insertAt++;
@@ -75,6 +76,12 @@ export class BrowserTransformersHost {
     }
     if(providedMessages===null)messages.push({role:'user',content:userText});
     this.cancelRequested=false;
+    let contextBudget=null;
+    if(maxInputTokens!==null){
+      const fit=await fitConversationBudget(this.generator.tokenizer,messages,maxInputTokens);
+      messages=fit.messages;
+      contextBudget={inputTokens:fit.inputTokens,omittedMessages:fit.omittedMessages,maxInputTokens:fit.maxInputTokens};
+    }
     let inputHash=null,renderedPrompt=null,inputTokenCount=null,renderedPromptHash=null;
     if(measureBoundary){
       inputHash=await sha256Text(stableJson(messages));
@@ -113,7 +120,7 @@ export class BrowserTransformersHost {
         contextArtifactIds:declared.map(x=>x.artifactId),
         provenance:this.provenance(),
         telemetry:{elapsedMs:Math.round(ended-started),ttftMs:firstChunkAt===null?null:Math.round(firstChunkAt-started),streamed:Boolean(streamer),outputTokenCount,finishReason,
-          inferenceBoundary:{messageCount:messages.length,inputHash,renderedPromptHash,inputTokenCount,outputHash}}
+          inferenceBoundary:{messageCount:messages.length,inputHash,renderedPromptHash,inputTokenCount,outputHash,contextBudget}}
       };
     }catch(error){
       if(/destroy/i.test(String(error?.message||error))){this.generator=null;this.state='idle';throw new Error(`WebGPU generation resource reset required: ${error?.message||error}`)}
