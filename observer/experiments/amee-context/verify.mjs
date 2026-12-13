@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
+import {governanceBrief,assessCheckpoint} from '../../../scripts/active-governance-context.mjs';
 import {prepareAmeeContexts,materializeAmeeContexts} from '../../../scripts/amee-context.mjs';
 import {buildAgentContext,materializeAgentContext} from '../../../scripts/build-agent-context.mjs';
 
@@ -29,6 +30,19 @@ try{
   assert.equal(bundle.policyHashes['agents/OWNERSHIP.yaml'].length,64);
   assert.deepEqual(bundle,prepareAmeeContexts({...request,paths:[...request.paths].reverse()},{root}));
   for(const item of bundle.contexts){
+    const brief=item.governance;
+    assert.equal(brief.contextId,item.manifest.id);assert.equal(brief.sourceCommit,bundle.sourceCommit);
+    assert.ok(brief.rules.some(r=>r.id==='SECURITY'));assert.ok(brief.rules.some(r=>r.id==='WELFARE'));
+    assert.deepEqual(brief.paths,item.assignedPaths);
+    const receipt={briefSha256:brief.briefSha256,results:brief.rules.map(r=>({id:r.id,status:'pass',evidence:'synthetic test only'}))};
+    assert.equal(assessCheckpoint(brief,receipt).status,'reported-pass-unverified');
+    assert.equal(assessCheckpoint(brief,receipt).mergeAuthorized,false);
+    assert.equal(assessCheckpoint(brief,{...receipt,results:receipt.results.map(r=>({...r,status:'not-run'}))}).status,'blocked');
+    const refreshed=governanceBrief({...brief,stage:'before-edit'});
+    assert.notEqual(refreshed.briefSha256,brief.briefSha256);
+    assert.throws(()=>assessCheckpoint(refreshed,receipt),/stale/);
+    assert.throws(()=>assessCheckpoint(brief,{...receipt,results:receipt.results.slice(1)}),/Missing/);
+    assert.throws(()=>assessCheckpoint({...brief,rules:[]},{...receipt,results:[]}),/digest/);
     const paths=item.manifest.files.map(f=>f.path);
     assert.ok(paths.includes('CONSCIOS_CHARTER.md'));
     assert.ok(paths.includes('interfaces/contract.md'));
@@ -38,6 +52,7 @@ try{
   const target=path.join(temp,'scoped');
   materializeAmeeContexts(request,{root,destination:target});
   assert.ok(fs.existsSync(path.join(target,'SelfModel','AMEE_ASSIGNMENT.json')));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(target,'SelfModel','AMEE_ASSIGNMENT.json'),'utf8')).governance,bundle.contexts.find(x=>x.role==='SelfModel').governance);
   assert.ok(!fs.existsSync(path.join(target,'SelfModel','cognition/metacognition')));
   assert.ok(!fs.existsSync(path.join(target,'Metacognition','cognition/self-model')));
   assert.throws(()=>materializeAmeeContexts(request,{root,destination:target}),/EEXIST/);

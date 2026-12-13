@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {planAmee,loadAmeePolicy} from './amee-router.mjs';
+import {governanceBrief} from './active-governance-context.mjs';
 import {buildAgentContext,materializeAgentContext,checkedContextPath} from './build-agent-context.mjs';
 
 const digest=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
@@ -70,7 +71,8 @@ export function prepareAmeeContexts(request,{root=process.cwd()}={}){
       if(item.sha256!==pinned.expected(item.path)||item.sha256!==pinned.verifyWorking(item.path))
         throw new Error('Context differs from source commit: '+item.path);
     }
-    bundle.contexts.push({role:assignment.role,assignedPaths:paths,manifest});
+    const governance=governanceBrief({sourceCommit:pinned.commit,role:assignment.role,contextId:manifest.id,paths,policyHashes});
+    bundle.contexts.push({role:assignment.role,assignedPaths:paths,manifest,governance});
   }
   for(const file of policyPaths)pinned.verifyWorking(file);
   if(git(root,['rev-parse','--verify','HEAD^{commit}']).toString().trim()!==pinned.commit)
@@ -96,7 +98,7 @@ export function materializeAmeeContexts(request,{root=process.cwd(),destination}
     fs.writeFileSync(path.join(dir,'AMEE_ASSIGNMENT.json'),JSON.stringify({
       version:1,role:item.role,sourceCommit:bundle.sourceCommit,
       contextId:item.manifest.id,assignedPaths:item.assignedPaths,
-      authority:'proposal-only',permissions:bundle.plan.permissions
+      authority:'proposal-only',permissions:bundle.plan.permissions,governance:item.governance
     },null,2)+'\n',{flag:'wx',mode:0o600});
   }
   return bundle;
