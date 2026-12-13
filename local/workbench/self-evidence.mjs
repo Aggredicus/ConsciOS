@@ -90,12 +90,12 @@ export function referenceForChat(state,prompt,limit){
  }
  if(packetRows.length){
   // Prefer task-relevant tool results, while retaining the existing graph/source path if space permits.
-  data.development={sourceCommit:packet.sourceCommit,checksum:packet.evidenceSha256,trust:'reviewed by operator for sharing; tool results not independently authenticated',rows:packetRows.slice(),partial:true};
+  data.development={sourceCommit:packet.sourceCommit,checksum:packet.evidenceSha256,trust:'reviewed by operator for sharing; tool results not independently authenticated',rows:packetRows.map(r=>({...r})),partial:true,totalRows:packet.rows.length};
   while(data.development.rows.length>1&&size(json(data))>limit)data.development.rows.pop();
   if(size(json(data))>limit&&data.graph)delete data.graph;
   if(size(json(data))>limit&&data.repositories)delete data.repositories;
   if(size(json(data))>limit&&data.source)delete data.source;
-  if(size(json(data))>limit){const row=data.development.rows[0];while(row.summary.length>80&&size(json(data))>limit)row.summary=row.summary.slice(0,Math.max(80,row.summary.length-80));}
+  if(size(json(data))>limit){const row=data.development.rows[0],original=row.summary;while(row.summary.length>100&&size(json(data))>limit)row.summary=row.summary.slice(0,Math.max(100,row.summary.length-80));if(row.summary!==original)row.summary+=' [truncated]';}
   if(size(json(data))>limit)delete data.development;
  }
  const ref=json(data);return size(ref)<=limit?ref:''
