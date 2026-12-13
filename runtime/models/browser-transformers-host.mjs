@@ -40,7 +40,7 @@ export class BrowserTransformersHost {
     };
   }
 
-  async load(){
+  async load({cacheOnly=false}={}){
     if(this.generator)return this.loadTelemetry;
     if(this.state==='loading')throw new Error('model load already in progress');
     this.state='loading';
@@ -51,10 +51,10 @@ export class BrowserTransformersHost {
       if(this.module.env&&globalThis.caches){this.module.env.useBrowserCache=true;this.module.env.cacheKey='transformers-cache'}
       const progress_callback=event=>this.onProgress({phase:'download-load',...event});
       this.generator=await this.module.pipeline(this.manifest.task,this.manifest.model,{
-        device:this.device,dtype:this.dtype,revision:this.manifest.revision,progress_callback
+        device:this.device,dtype:this.dtype,revision:this.manifest.revision,progress_callback,...(cacheOnly?{local_files_only:true}:{})
       });
       this.state='ready';
-      this.loadTelemetry=this.provenance({loadElapsedMs:Math.round(now()-started)});
+      this.loadTelemetry=this.provenance({weightSource:cacheOnly?'cache-only':'cache-or-download',loadElapsedMs:Math.round(now()-started)});
       return this.loadTelemetry;
     }catch(error){
       this.state='error';this.generator=null;
