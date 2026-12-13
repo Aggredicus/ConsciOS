@@ -30,6 +30,7 @@ function workerClient(onProgress){
 }
 
 export async function loadBrowserProvider({modelId,onProgress=()=>{}}={}){
+  if(['gemma4-e2b','gemma4-e4b','qwen3.5-4b','qwen3.5-9b','gemma4-12b'].includes(modelId))return (await import('./gguf-runtime.mjs')).loadGgufProvider({modelId,onProgress});
   const client=workerClient(onProgress);
   try{
     const ready=await client.call('load',{modelId},{onProgress});
