@@ -106,7 +106,7 @@ async function run(m){
  // Distinguish a functioning runtime from incorrect or instruction-noncompliant output.
  if(!receipt.behaviorAcceptance.passed)receipt.status='behavior-failed';
  return receipt;
- }finally{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('Browser closed'))}pending.clear();ws?.close();child.kill('SIGTERM');await new Promise(ok=>{if(child.exitCode!==null||child.signalCode!==null)ok();else{child.once('exit',ok);setTimeout(()=>{child.kill('SIGKILL');ok()},2000).unref()}});rmSync(dir,{recursive:true,force:true})}
+ }finally{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('Browser closed'))}pending.clear();ws?.close();child.kill('SIGTERM');await new Promise(ok=>{if(child.exitCode!==null||child.signalCode!==null)ok();else{child.once('exit',ok);setTimeout(()=>{child.kill('SIGKILL');ok()},2000).unref()}});rmSync(dir,{recursive:true,force:true,maxRetries:8,retryDelay:250})}
 }
 try{
  for(const m of selected){try{receipts.push(await run(m))}catch(e){const receipt={id:m.id,status:'failed-or-blocked',reason:String(e.message)};receipts.push(receipt);console.error('REAL_MODEL_RECEIPT '+JSON.stringify(receipt))}}
