@@ -25,3 +25,7 @@ for(const id of ['gemma4-e2b','gemma4-e4b','qwen3.5-4b','qwen3.5-9b','gemma4-12b
 console.log('Mobile model manifest and pagination regression passed; fixture repository responses only; no model downloaded or executed.');
 
 await import('./verify-mobile-layout.mjs');
+
+// Actual model test must execute the published weights, not a fixture. One CI probe
+// keeps the normal runner resource budget bounded; use --all for full hardware matrix.
+if(process.env.GITHUB_ACTIONS==='true')await import('./e2e-model-matrix.mjs');
