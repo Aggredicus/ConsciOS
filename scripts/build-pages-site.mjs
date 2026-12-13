@@ -79,7 +79,7 @@ export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX
       if(rel.endsWith('.webmanifest')){
         const manifest=JSON.parse(await readFile(path.join(root,rel),'utf8'));
         for(const icon of manifest.icons??[]){
-          if(!/^\.\/icon-(192|512)\.svg$/.test(icon.src))throw Error('Unexpected manifest asset');
+          if(!/^\.\/icon-(192|512)\.png$/.test(icon.src))throw Error('Unexpected manifest asset');
           await ensureCopy(normalized(path.posix.join(path.posix.dirname(rel),icon.src)),outRoot);
         }
       }
