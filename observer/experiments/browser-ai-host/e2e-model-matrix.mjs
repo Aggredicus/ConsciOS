@@ -102,6 +102,7 @@ async function run(m){
  // Real cache inventory, reload and targeted deletion in the same Chrome profile.
  await evaluate("(()=>{document.querySelector('[data-tab=runtime]').click();document.getElementById('inspectModelCache').click()})()");
  const cacheBefore=await until(async()=>{const r=await evaluate("document.getElementById('modelCacheStatus').dataset.result||null");return r&&JSON.parse(r)},60000,'cache inventory');
+ console.log('MODEL_CACHE_INVENTORY '+JSON.stringify({id:m.id,report:cacheBefore}));
  const kind=m.file?'gguf':'onnx';assert.equal(cacheBefore[kind].status,'observed');assert.ok(cacheBefore[kind].files>0,'No recognized cached model files');
  await cdp('Network.enable');await cdp('Network.setBlockedURLs',{urls:['https://huggingface.co/'+m.model+'/resolve/*']});
  await evaluate("(()=>{const s=document.getElementById('browserModel');s.value="+JSON.stringify(m.id)+";s.dispatchEvent(new Event('change'));document.getElementById('largeModelConsent').checked=true;document.getElementById('modelCacheOnly').checked=true;document.getElementById('loadBrowser').click()})()");
@@ -113,7 +114,7 @@ async function run(m){
  assert.equal(cacheAfter[kind].status,'observed');assert.equal(cacheAfter[kind].files,0);
  assert.equal(await evaluate("JSON.parse(localStorage.getItem('conscios-lite-v1')).messages[0].content"),'Controlled interruption marker');
  console.log('MODEL_CACHE_RECEIPT '+JSON.stringify({backend:kind,filesBefore:cacheBefore[kind].files,filesAfter:cacheAfter[kind].files,reloaded:true,explicitCachedModelPath:true,cacheOnlyRequested:true,pageTargetModelURLBlocked:true,workerNetworkCoverageNotEstablished:true,conversationPreserved:true}));return receipt;
- }finally{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('Browser closed'))}pending.clear();ws?.close();child.kill('SIGTERM');await new Promise(ok=>{if(child.exitCode!==null||child.signalCode!==null)ok();else{child.once('exit',ok);setTimeout(()=>{child.kill('SIGKILL');ok()},2000).unref()}});rmSync(dir,{recursive:true,force:true})}
+ }catch(error){console.error('MODEL_MATRIX_PRIMARY_FAILURE '+JSON.stringify({id:m.id,reason:String(error.message),stack:error.stack}));throw error}finally{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('Browser closed'))}pending.clear();ws?.close();child.kill('SIGTERM');await new Promise(ok=>{if(child.exitCode!==null||child.signalCode!==null)ok();else{child.once('exit',ok);setTimeout(()=>{child.kill('SIGKILL');ok()},2000).unref()}});rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:250})}
 }
 try{
  for(const m of selected){try{receipts.push(await run(m))}catch(e){const receipt={id:m.id,status:'failed-or-blocked',reason:String(e.message)};receipts.push(receipt);console.error('REAL_MODEL_RECEIPT '+JSON.stringify(receipt))}}
