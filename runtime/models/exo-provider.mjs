@@ -103,15 +103,15 @@ async function streamChatResponse(response,{onText,started}){
     const text=await response.text().catch(()=> '');
     throw new Error(`exo chat completion failed with HTTP ${response.status}${text?`: ${text.slice(0,240)}`:''}`);
   }
-  let text='',firstChunkAt=null,buffer='',finishReason=null;
+  let text='',firstChunkAt=null,buffer='',finishReason=null,terminal=false;
   const handle=block=>{
     for(const line of block.split(/\r?\n/)){
       if(!line.startsWith('data:'))continue;
-      const data=line.slice(5).trim();if(!data||data==='[DONE]')continue;
+      const data=line.slice(5).trim();if(!data)continue;if(data==='[DONE]'){terminal=true;continue}
       const payload=JSON.parse(data);
       if(payload?.error)throw new Error(payload.error.message||'exo streaming error');
       const choice=payload?.choices?.[0],chunk=choice?.delta?.content;
-      if(choice?.finish_reason)finishReason=choice.finish_reason;
+      if(choice?.finish_reason){finishReason=choice.finish_reason;terminal=true}
       if(typeof chunk==='string'&&chunk){
         if(firstChunkAt===null)firstChunkAt=performance.now();
         text+=chunk;onText(chunk);
@@ -129,24 +129,26 @@ async function streamChatResponse(response,{onText,started}){
   const reader=response.body?.getReader?.();
   if(reader){
     const decoder=new TextDecoder();
-    for(;;){
+    try{for(;;){
       const {done,value}=await reader.read();
       if(done)break;buffer+=decoder.decode(value,{stream:true});drain();
+      if(terminal)break;
     }
-    buffer+=decoder.decode();drain(true);
+    buffer+=decoder.decode();drain(true)}finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
   }else{buffer=await response.text();drain(true)}
+  if(!terminal)throw Error('exo stream ended without a completion marker; partial output is not a completed response');
   return {text,ttftMs:firstChunkAt===null?null:Math.max(0,firstChunkAt-started),streamed:Boolean(reader),finishReason};
 }
 
 export class ExoInferenceProvider{
-  constructor({endpoint,modelId=null,fetchImpl=globalThis.fetch,label='exo cluster'}={}){
+  constructor({endpoint,modelId=null,fetchImpl=globalThis.fetch,label='exo cluster',allowPlacement=true}={}){
     if(typeof fetchImpl!=='function')throw new TypeError('fetch implementation is required');
-    this.id='exo';this.label=label;this.endpoint=normalizeHttpEndpoint(endpoint);this.modelId=modelId;this.fetchImpl=(...args)=>fetchImpl(...args);
+    this.id='exo';this.label=label;this.endpoint=normalizeHttpEndpoint(endpoint);this.modelId=modelId;this.allowPlacement=allowPlacement===true;this.fetchImpl=(url,options={},timeoutMs=15000)=>{const deadline=AbortSignal.timeout(timeoutMs);const signal=options.signal?AbortSignal.any([options.signal,deadline]):deadline;return fetchImpl(url,{...options,signal})};
     this.capabilities=null;this._abortController=null;this._readyModels=new Set();
     assertInferenceProvider(this);
   }
   record(){return createProviderRecord({id:this.id,label:this.label,kind:'exo-cluster',location:'lan-cluster',remote:true})}
-  setModel(modelId){if(typeof modelId!=='string'||modelId.length===0)throw new TypeError('exo modelId must be a non-empty string');this.modelId=modelId;return this.modelId}
+  setModel(modelId){if(this._abortController&&modelId!==this.modelId)throw Error('Stop the active exo request before switching models');if(typeof modelId!=='string'||modelId.length===0)throw new TypeError('exo modelId must be a non-empty string');this.modelId=modelId;return this.modelId}
   async connect(){return this.refreshRuntime()}
   async refreshRuntime(){
     const [stateResponse,catalogResponse,downloadedResponse]=await Promise.all([
@@ -164,7 +166,7 @@ export class ExoInferenceProvider{
     return this.capabilities;
   }
   provenance(){return {kind:'exo-cluster',name:this.label,hiddenState:'none',modelId:this.modelId??'unselected',endpoint:this.endpoint,runtime:'exo-openai-compatible',inferenceLocation:'lan-cluster',remoteInference:true,clusterNodeCount:this.capabilities?.cluster?.nodeCount??null}}
-  cancel(){this._abortController?.abort();this._abortController=null}
+  cancel(){this._abortController?.abort()}
   async previewPlacements(modelId=this.modelId){
     if(!modelId)throw new Error('exo model is not selected');
     const response=await this.fetchImpl(`${this.endpoint}/instance/previews?model_id=${encodeURIComponent(modelId)}`,{headers:{Accept:'application/json'}});
@@ -177,14 +179,14 @@ export class ExoInferenceProvider{
     if(this._readyModels.has(modelId))throw new Error('model already has an active instance; stop it in native exo before forcing a pooled placement');
     const response=await this.fetchImpl(`${this.endpoint}/instance`,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({instance:preview.instance})});
     await responseJson(response,'exo exact placement');
-    const awaited=await this.fetchImpl(`${this.endpoint}/instance/await?model_id=${encodeURIComponent(modelId)}&timeout_seconds=300`,{headers:{Accept:'text/event-stream'}});
+    const awaited=await this.fetchImpl(`${this.endpoint}/instance/await?model_id=${encodeURIComponent(modelId)}&timeout_seconds=300`,{headers:{Accept:'text/event-stream'}},315000);
     const text=await responseText(awaited,'exo instance wait');
     if(!/"type"\s*:\s*"ready"/.test(text))throw new Error(/"type"\s*:\s*"timeout"/.test(text)?`exo timed out while launching ${modelId}`:`exo did not report a ready instance for ${modelId}`);
     this.modelId=modelId;this._readyModels.add(modelId);if(this.capabilities)this.capabilities={...this.capabilities,activeModels:[...this._readyModels],modelCatalog:(this.capabilities.modelCatalog??[]).map(model=>model.id===modelId?{...model,active:true}:model)};return {status:'ready',modelId,nodeCount:previewNodeCount(preview),sharding:preview.sharding??null,runtime:preview.instance_meta??null};
   }
   async benchmark({modelId=this.modelId,prompt='Reply with the single word READY.',maxTokens=32}={}){
     if(!modelId)throw new Error('exo model is not selected');
-    const response=await this.fetchImpl(`${this.endpoint}/bench/chat/completions`,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({model:modelId,messages:[{role:'user',content:prompt}],max_tokens:maxTokens,stream:false,temperature:0,enable_thinking:false})});
+    const response=await this.fetchImpl(`${this.endpoint}/bench/chat/completions`,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({model:modelId,messages:[{role:'user',content:prompt}],max_tokens:maxTokens,stream:false,temperature:0,enable_thinking:false})},180000);
     return responseJson(response,'exo benchmark');
   }
   async testPooling(modelId=this.modelId){
@@ -197,25 +199,26 @@ export class ExoInferenceProvider{
     const selected=multi[0],placement=await this.launchPlacement(selected),bench=await this.benchmark({modelId,maxTokens:32});
     return {status:'pooled',modelId,placement,benchmark:bench,preview:selected};
   }
-  async ensureModelInstance(modelId=this.modelId){
+  async ensureModelInstance(modelId=this.modelId,signal){
     if(!modelId)throw new Error('exo model is not selected');
-    if(this._readyModels.has(modelId))return {status:'ready',modelId,placed:false};
-
-    const stateResponse=await this.fetchImpl(`${this.endpoint}/state`,{headers:{Accept:'application/json'}});
+    signal?.throwIfAborted();
+    const stateResponse=await this.fetchImpl(`${this.endpoint}/state`,{signal,headers:{Accept:'application/json'}});
     const state=await responseJson(stateResponse,'exo state request');
     const active=instanceModelIds(state);
     this._readyModels=active;
+    signal?.throwIfAborted();
     if(active.has(modelId))return {status:'ready',modelId,placed:false};
+    if(!this.allowPlacement)throw Error('No active model instance; automatic placement disabled');
 
     const placeResponse=await this.fetchImpl(`${this.endpoint}/place_instance`,{
-      method:'POST',
+      method:'POST',signal,
       headers:{'Content-Type':'application/json',Accept:'application/json'},
       body:JSON.stringify({model_id:modelId})
     });
-    await responseJson(placeResponse,'exo model placement');
+    await responseJson(placeResponse,'exo model placement');signal?.throwIfAborted();
 
-    const awaitResponse=await this.fetchImpl(`${this.endpoint}/instance/await?model_id=${encodeURIComponent(modelId)}&timeout_seconds=180`,{headers:{Accept:'text/event-stream'}});
-    const streamText=await responseText(awaitResponse,'exo instance wait');
+    const awaitResponse=await this.fetchImpl(`${this.endpoint}/instance/await?model_id=${encodeURIComponent(modelId)}&timeout_seconds=180`,{signal,headers:{Accept:'text/event-stream'}},195000);
+    const streamText=await responseText(awaitResponse,'exo instance wait');signal?.throwIfAborted();
     if(!/"type"\s*:\s*"ready"/.test(streamText)){
       const timedOut=/"type"\s*:\s*"timeout"/.test(streamText);
       throw new Error(timedOut?`exo timed out while placing ${modelId}`:`exo did not report a ready instance for ${modelId}`);
@@ -228,10 +231,11 @@ export class ExoInferenceProvider{
     assertValidModelInput(input);
     const provider=this.provenance();
     if(!this.modelId)return assertValidModelOutput({requestId:input.requestId,provider,status:'error',content:null,confidence:0,causalSourceIds:[...input.causalSourceIds],timing:{elapsedMs:0,ttftMs:null,streamed:false},failure:'exo model is not selected',epistemicStatus:'error'});
+    if(this._abortController)throw Error('An exo inference request is already active');
     const started=performance.now();
-    this._abortController=new AbortController();
+    const controller=new AbortController();this._abortController=controller;
     try{
-      await this.ensureModelInstance(this.modelId);
+      await this.ensureModelInstance(this.modelId,controller.signal);controller.signal.throwIfAborted();
       const taskInstruction=[
         `ConsciOS inference task: ${input.inferenceType}.`,
         `Requesting module: ${input.requestingModule}.`,
@@ -248,23 +252,24 @@ export class ExoInferenceProvider{
       }else messages.push({role:'user',content:declaredContextText(input)});
       const wantsStream=typeof onText==='function';
       const response=await this.fetchImpl(`${this.endpoint}/v1/chat/completions`,{
-        method:'POST',signal:this._abortController.signal,headers:{'Content-Type':'application/json',Accept:wantsStream?'text/event-stream':'application/json'},
+        method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json',Accept:wantsStream?'text/event-stream':'application/json'},
         body:JSON.stringify({model:this.modelId,temperature:0,max_tokens:input.maxResponseUnits,messages,stream:wantsStream})
-      });
+      },300000);
       let text,ttftMs=null,streamed=false,finishReason=null;
       if(wantsStream){
         const stream=await streamChatResponse(response,{onText,started});text=stream.text;ttftMs=stream.ttftMs;streamed=stream.streamed;finishReason=stream.finishReason;
       }else{
         const payload=await responseJson(response,'exo chat completion');text=payload?.choices?.[0]?.message?.content;finishReason=payload?.choices?.[0]?.finish_reason??null;
       }
-      if(typeof text!=='string')throw new Error('exo response did not contain assistant text');
+      controller.signal.throwIfAborted();
+      if(typeof text!=='string'||!text.trim())throw new Error('exo response did not contain assistant text');
       const elapsedMs=Math.max(0,performance.now()-started);
       const conversationMessageCount=hasConversation?input.conversationMessages.length:0;
       return assertValidModelOutput({requestId:input.requestId,provider:this.provenance(),status:'ok',content:{inferenceType:input.inferenceType,requestingModule:input.requestingModule,accessibleArtifactIds:input.contextManifest.map(item=>item.artifactId),conversationMessageCount,text,confidenceBasis:'uncalibrated-generative-output'},confidence:null,causalSourceIds:[...input.causalSourceIds],timing:{elapsedMs,ttftMs,streamed,finishReason},failure:null,epistemicStatus:input.expectedEpistemicStatus});
     }catch(error){
-      const cancelled=error?.name==='AbortError';
-      return assertValidModelOutput({requestId:input.requestId,provider,status:cancelled?'cancelled':'error',content:null,confidence:0,causalSourceIds:[...input.causalSourceIds],timing:{elapsedMs:Math.max(0,performance.now()-started),ttftMs:null,streamed:false},failure:cancelled?'cancelled by caller':String(error?.message||error),epistemicStatus:'error'});
-    }finally{this._abortController=null}
+      const cancelled=controller.signal.aborted;this._readyModels.delete(this.modelId);
+      return assertValidModelOutput({requestId:input.requestId,provider,status:cancelled?'cancelled':error?.name==='TimeoutError'?'timeout':'error',content:null,confidence:0,causalSourceIds:[...input.causalSourceIds],timing:{elapsedMs:Math.max(0,performance.now()-started),ttftMs:null,streamed:false},failure:cancelled?'cancelled by caller':String(error?.message||error),epistemicStatus:'error'});
+    }finally{if(this._abortController===controller)this._abortController=null}
   }
 }
 
