@@ -105,12 +105,13 @@ async function run(m){
  await cdp('Network.enable');await cdp('Network.setBlockedURLs',{urls:['https://huggingface.co/'+m.model+'/resolve/*']});
  await evaluate("(()=>{const s=document.getElementById('browserModel');s.value="+JSON.stringify(m.id)+";s.dispatchEvent(new Event('change'));document.getElementById('largeModelConsent').checked=true;document.getElementById('loadBrowser').click()})()");
  await until(async()=>{const s=await evaluate("document.getElementById('browserStatus').textContent"),bad=await evaluate("document.getElementById('browserStatus').classList.contains('bad')");if(bad)throw Error(s);return s.includes('ready on')},600000,'reload cached model');
+ if(kind==='gguf')assert.match(await evaluate("document.getElementById('browserStatus').textContent"),/cached weights/);
  await cdp('Network.setBlockedURLs',{urls:[]});
  await evaluate("(()=>{const old=window.confirm;window.confirm=()=>true;try{document.getElementById('clearModelCache').click()}finally{window.confirm=old}})()");
  const cacheAfter=await until(async()=>{const r=await evaluate("document.getElementById('modelCacheStatus').dataset.result||null");return r&&JSON.parse(r)},60000,'clear cache');
  assert.equal(cacheAfter[kind].status,'observed');assert.equal(cacheAfter[kind].files,0);
  assert.equal(await evaluate("JSON.parse(localStorage.getItem('conscios-lite-v1')).messages[0].content"),'Controlled interruption marker');
- console.log('MODEL_CACHE_RECEIPT '+JSON.stringify({backend:kind,filesBefore:cacheBefore[kind].files,filesAfter:cacheAfter[kind].files,reloaded:true,pageTargetModelURLBlocked:true,workerNetworkCoverageNotEstablished:true,conversationPreserved:true}));return receipt;
+ console.log('MODEL_CACHE_RECEIPT '+JSON.stringify({backend:kind,filesBefore:cacheBefore[kind].files,filesAfter:cacheAfter[kind].files,reloaded:true,explicitCachedModelPath:kind==='gguf',pageTargetModelURLBlocked:true,workerNetworkCoverageNotEstablished:true,conversationPreserved:true}));return receipt;
  }finally{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('Browser closed'))}pending.clear();ws?.close();child.kill('SIGTERM');await new Promise(ok=>{if(child.exitCode!==null||child.signalCode!==null)ok();else{child.once('exit',ok);setTimeout(()=>{child.kill('SIGKILL');ok()},2000).unref()}});rmSync(dir,{recursive:true,force:true})}
 }
 try{
