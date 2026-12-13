@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import {mkdir,readFile,readdir,rm,stat,writeFile,copyFile,rename} from 'node:fs/promises';
+import {mkdir,readFile,readdir,rm,stat,writeFile,copyFile,rename,lstat} from 'node:fs/promises';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -9,6 +9,7 @@ const DEFAULT_OUTPUT='_site';
 const DEFAULT_MAX_BYTES=96000;
 const MAX_INITIAL_BYTES=26000;
 const ENTRY='local/workbench/index.html';
+const OUTPUT_MARKER='.conscios-pages-output';
 
 function args(argv){
   const out={output:DEFAULT_OUTPUT,maxBytes:DEFAULT_MAX_BYTES};
@@ -24,8 +25,45 @@ function args(argv){
 }
 function localSpec(spec){return spec.startsWith('./')||spec.startsWith('../')}
 function normalized(rel){return path.posix.normalize(rel.replaceAll('\\','/'))}
+// Restrict the transitive publication closure to browser runtime assets.
+export function assertPublishablePath(rel){
+  if(typeof rel!=='string'||rel!==normalized(rel)||! /^(local\/workbench\/|runtime\/models\/)/.test(rel)||rel.split('/').some(p=>!p||p.startsWith('.'))||! /\.(mjs|js|html|css|svg|webmanifest)$/.test(rel))throw Error('Unexpected deployment source: '+rel);
+  return rel;
+}
+async function inspectPath(full,{missing=false}={}){
+  const relative=path.relative(root,full);
+  if(!relative||relative==='..'||relative.startsWith('..'+path.sep)||path.isAbsolute(relative))throw Error('Path must stay below repository root');
+  let current=root,info;
+  for(const part of relative.split(path.sep)){
+    current=path.join(current,part);
+    try{info=await lstat(current)}catch(e){if(missing&&e.code==='ENOENT')return null;throw e}
+    if(info.isSymbolicLink())throw Error('Symlink not permitted in deployment path: '+current);
+    if(current!==full&&!info.isDirectory())throw Error('Non-directory deployment ancestor');
+  }
+  return info;
+}
+async function sourceFile(rel){
+  const src=path.join(root,assertPublishablePath(rel));
+  if(!(await inspectPath(src)).isFile())throw Error('Expected regular deployment source');
+  return src;
+}
+async function prepareOutput(outRoot){
+  const info=await inspectPath(outRoot,{missing:true});
+  if(info){
+    if(!info.isDirectory())throw Error('Output must be a directory');
+    const names=await readdir(outRoot);
+    if(names.length){
+      if(!names.includes(OUTPUT_MARKER))throw Error('Refusing to replace nonempty unmarked output directory; choose a new output or move the old build');
+      const marker=await inspectPath(path.join(outRoot,OUTPUT_MARKER));
+      if(!marker.isFile()||marker.size!==0)throw Error('Invalid generated-output marker');
+    }
+    await rm(outRoot,{recursive:true,force:true});
+  }
+  await mkdir(outRoot,{recursive:true});
+  await writeFile(path.join(outRoot,OUTPUT_MARKER),'',{flag:'wx'});
+}
 async function ensureCopy(rel,outRoot){
-  const src=path.join(root,rel),dst=path.join(outRoot,rel);
+  const src=await sourceFile(rel),dst=path.join(outRoot,rel);
   await mkdir(path.dirname(dst),{recursive:true});await copyFile(src,dst);
 }
 function staticSpecs(source){
@@ -39,7 +77,7 @@ function assetSpecs(source){
 }
 async function visitModule(rel,outRoot,seen){
   rel=normalized(rel);if(seen.has(rel))return;seen.add(rel);
-  const source=await readFile(path.join(root,rel),'utf8');await ensureCopy(rel,outRoot);
+  const source=await readFile(await sourceFile(rel),'utf8');await ensureCopy(rel,outRoot);
   const base=path.posix.dirname(rel);
   for(const spec of new Set([...staticSpecs(source),...dynamicSpecs(source),...assetSpecs(source)])){
     if(!localSpec(spec))continue;
@@ -48,7 +86,7 @@ async function visitModule(rel,outRoot,seen){
 }
 async function visitEager(rel,eager){
   rel=normalized(rel);if(eager.has(rel))return;eager.add(rel);
-  const source=await readFile(path.join(root,rel),'utf8'),base=path.posix.dirname(rel);
+  const source=await readFile(await sourceFile(rel),'utf8'),base=path.posix.dirname(rel);
   for(const spec of staticSpecs(source)){
     if(localSpec(spec))await visitEager(normalized(path.posix.join(base,spec)),eager);
   }
@@ -66,8 +104,8 @@ function redirectHtml(){
 export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX_BYTES}={}){
   const outRoot=path.resolve(root,output);
   if(outRoot===root||!outRoot.startsWith(root+path.sep))throw new Error('output must stay inside repository');
-  await rm(outRoot,{recursive:true,force:true});await mkdir(outRoot,{recursive:true});
-  const html=await readFile(path.join(root,ENTRY),'utf8');
+  await prepareOutput(outRoot);
+  const html=await readFile(await sourceFile(ENTRY),'utf8');
   await ensureCopy(ENTRY,outRoot);
   const seen=new Set(),initialFiles=new Set([ENTRY]),entryModules=[];
   for(const match of html.matchAll(/\b(?:src|href)=["']([^"'#?]+)["']/g)){
@@ -77,7 +115,7 @@ export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX
     else {
       await ensureCopy(rel,outRoot);
       if(rel.endsWith('.webmanifest')){
-        const manifest=JSON.parse(await readFile(path.join(root,rel),'utf8'));
+        const manifest=JSON.parse(await readFile(await sourceFile(rel),'utf8'));
         for(const icon of manifest.icons??[]){
           if(!/^\.\/icon-(192|512)\.svg$/.test(icon.src))throw Error('Unexpected manifest asset');
           await ensureCopy(normalized(path.posix.join(path.posix.dirname(rel),icon.src)),outRoot);
