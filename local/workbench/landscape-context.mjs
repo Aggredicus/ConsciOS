@@ -2,7 +2,7 @@
 let getLandscape=null,enabled=false,approvedImport=null,fileEvidence=null;
 const encoder=new TextEncoder(),bytes=x=>encoder.encode(JSON.stringify(x)).length;
 const clip=(x,n=180)=>typeof x==='string'?x.slice(0,n):'';
-const words=x=>new Set(String(x??'').replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().match(/[a-z0-9]{2,}/g)||[]);
+const words=x=>new Set((typeof x==='string'?x:'').replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().match(/[a-z0-9]{2,}/g)||[]);
 const rank=(query,text)=>{let score=0;for(const w of words(text))if(query.has(w))score++;return score};
 function best(rows,query,label,limit=8){
  const out=[];let i=0;
@@ -11,22 +11,24 @@ function best(rows,query,label,limit=8){
 }
 export function selectLandscapeEvidence(state,prompt,{allowImport=false,file=null}={}){
  if(!state||!Array.isArray(state.repos)||state.artifact&&!allowImport)return null;
- const q=words(prompt),a=state.artifact,rows=state.repos;
+ const q=words(prompt),a=state.artifact,rows=state.repos.filter(r=>r&&typeof r==='object'&&(a||r.private===false));
  const repo=r=>({name:clip(r.full_name||r.name,160),description:clip(r.description,130),role:r.role==='self'?'self':'neighbor',language:clip(r.language,40)});
- const selected=best(rows,q,r=>[r.full_name,r.name,r.description,r.language].join(' '));
+ const selected=best(rows,q,r=>[r.full_name,r.name,r.description,r.language].map(x=>clip(x,400)).join(' '));
  const self=rows.find(r=>r.role==='self');
- const matches=[...new Set([...(self?[self]:[]),...selected])].slice(0,8);
+ const matches=[...new Set([...(self?[self]:[]),...(rows.includes(state.selected)?[state.selected]:[]),...selected])].slice(0,8);
  const result={kind:a?'operator-imported graph (unverified)':'public GitHub repository inventory',repositoryCount:rows.length,selectedRepositories:matches.map(repo),coverage:a?'Imported snapshot; completeness and provenance not independently verified.':'Public repository metadata only; no dependency edges inferred.',omittedRepositories:Math.max(0,rows.length-matches.length)};
  if(a){
   result.snapshot=clip(a.landscapeHash||a.landscapeId,100);
   const nodes=Array.isArray(a.nodes)?a.nodes:[],edges=Array.isArray(a.edges)?a.edges:[];
-  const found=best(nodes,q,n=>[n.id,n.label,n.type,n.repo,n.properties?.path].join(' '),6);
+  const found=best(nodes,q,n=>[n.id,n.label,n.type,n.repo,n.properties?.path].map(x=>clip(x,400)).join(' '),4).filter(n=>typeof n.id==='string');
   const ids=new Set(found.map(n=>n.id));
+  const byId=new Map(nodes.filter(n=>n&&typeof n.id==='string').map(n=>[n.id,n]));
+  for(const e of edges){if(found.length>=6)break;if(!e)continue;const from=e.source??e.from,to=e.target??e.to;const id=ids.has(from)?to:ids.has(to)?from:null;if(id&&!ids.has(id)&&byId.has(id)){found.push(byId.get(id));ids.add(id)}}
   result.nodeCount=nodes.length;result.edgeCount=edges.length;
   result.nodes=found.map(n=>({id:clip(n.id,180),type:clip(n.type,50),label:clip(n.label,180),repo:clip(n.repo,100)}));
   result.edges=edges.filter(e=>e&&ids.has(e.source??e.from)&&ids.has(e.target??e.to)).slice(0,6).map(e=>({source:clip(e.source??e.from,180),target:clip(e.target??e.to,180),type:clip(e.type,60),confidence:Number.isFinite(e.confidence)?e.confidence:null}));
  }
- if(file&&!a&&rows.some(r=>r.full_name===file.repo&&!r.private)){
+ if(file&&!a&&rows.some(r=>r.full_name===file.repo&&r.private===false)){
   const lines=file.text.split(/\r?\n/);let start=0,score=0;
   for(let i=0;i<lines.length;i++){const s=rank(q,lines[i]);if(s>score){score=s;start=Math.max(0,i-2)}}
   result.file={repo:file.repo,path:file.path,commit:file.commit,startLine:start+1,excerpt:lines.slice(start,start+14).join('\n').slice(0,850),truncated:true};
@@ -44,6 +46,7 @@ export function evidenceForChat(state,prompt,maxBytes){
    // Prefer file evidence or best-ranked items; prune whole records rather than breaking JSON.
    const candidate=[...manifest,entry];
    for(const key of ['edges','nodes','selectedRepositories'])while(bytes(candidate)>maxBytes&&data[key]?.length)data[key].pop();
+   if(data.nodes){const kept=new Set(data.nodes.map(n=>n.id));data.edges=data.edges.filter(e=>kept.has(e.source)&&kept.has(e.target));}
    data.omittedRepositories=data.repositoryCount-data.selectedRepositories.length;
    if(bytes(candidate)>maxBytes&&data.file)delete data.file;
    if(bytes(candidate)<=maxBytes)manifest.push(entry);
@@ -60,14 +63,14 @@ async function github(path){
  return JSON.parse(new TextDecoder().decode(all));
 }
 export async function readPublicFile(repo,path,request=github){
- if(!repo||repo.private||!/^[-\w.]+\/[-\w.]+$/.test(repo.full_name)||typeof repo.default_branch!=='string')throw Error('Select a public GitHub repository first.');
+ if(!repo||repo.private!==false||!/^[-\w.]+\/[-\w.]+$/.test(repo.full_name)||repo.full_name.split('/').some(p=>p==='.'||p==='..')||typeof repo.default_branch!=='string'||!repo.default_branch||repo.default_branch.length>200||repo.default_branch.split('/').some(p=>!p||p==='.'||p==='..'))throw Error('Select a public GitHub repository first.');
  const parts=String(path).split('/');
  if(parts.some(p=>!p||p==='.'||p==='..'||!/^[-\w. @()+]+$/.test(p))||parts.length>20||path.length>240)throw Error('Invalid repository-relative path.');
  const base='repos/'+repo.full_name.split('/').map(encodeURIComponent).join('/');
- const head=await request(base+'/commits/'+encodeURIComponent(repo.default_branch));
- if(!/^[a-f0-9]{40}$|^[a-f0-9]{64}$/.test(head.sha))throw Error('Unresolved commit.');
+ const ref=await request(base+'/git/ref/heads/'+repo.default_branch.split('/').map(encodeURIComponent).join('/'));
+ const head=ref.object??{};if(head.type!=='commit'||!(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head.sha)))throw Error('Unresolved commit.');
  const blob=await request(base+'/contents/'+parts.map(encodeURIComponent).join('/')+'?ref='+head.sha);
- if(blob.type!=='file'||blob.encoding!=='base64'||!Number.isSafeInteger(blob.size)||blob.size<0||blob.size>64000||typeof blob.content!=='string'||blob.content.length>100000)throw Error('Expected a text file no larger than 64 KB.');
+ if(blob.path!==path||blob.type!=='file'||blob.encoding!=='base64'||!Number.isSafeInteger(blob.size)||blob.size<0||blob.size>64000||typeof blob.content!=='string'||blob.content.length>100000)throw Error('Expected a text file no larger than 64 KB.');
  const raw=Uint8Array.from(atob(blob.content),c=>c.charCodeAt(0));
  if(raw.length!==blob.size||raw.includes(0))throw Error('Not a supported text file.');
  return {repo:repo.full_name,path,commit:head.sha,text:new TextDecoder('utf-8',{fatal:true}).decode(raw)};
