@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,readFile,mkdir,symlink,rm} from 'node:fs/promises';
 import {join,relative} from 'node:path';
-import {buildPagesSite,assertPublishablePath} from '../../../scripts/build-pages-site.mjs';
+import {buildPagesSite,assertPublishablePath,DEFAULT_MAX_BYTES} from '../../../scripts/build-pages-site.mjs';
 import {assessStartup,assessModelSmoke} from '../browser-ai-host/quality-policy.mjs';
 
+assert.equal(DEFAULT_MAX_BYTES,384000);
 const row={catalogReadyMs:100,medianTabPaintMs:30,maxTabPaintMs:45,transferBytes:42000};
 assert.equal(assessStartup(row,[row,row,row]).passed,true);
 assert.equal(assessStartup({...row,catalogReadyMs:1501},[row,row,row]).passed,false);

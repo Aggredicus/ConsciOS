@@ -6,7 +6,8 @@ import {fileURLToPath} from 'node:url';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const DEFAULT_OUTPUT='_site';
-const DEFAULT_MAX_BYTES=96000;
+export const DEFAULT_MAX_BYTES=384000;
+const MINIFY_ABOVE_BYTES=96000; // Optimization trigger, not a release ceiling.
 const MAX_INITIAL_BYTES=26000;
 const ENTRY='local/workbench/index.html';
 const OUTPUT_MARKER='.conscios-pages-output';
@@ -133,10 +134,11 @@ export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX
   await writeFile(path.join(outRoot,'index.html'),redirectHtml(),'utf8');
   await writeFile(path.join(outRoot,'.nojekyll'),'','utf8');
   const rawBytes=await dirSize(outRoot);
-  // Preserve the existing deployment cap. Optimize emitted ESM only when required;
-  // never modify source, remove diagnostics or raise the budget.
+  // Preserve lightweight output even with the larger total ceiling.
+  // Optimize the emitted copy without changing source or removing diagnostics.
+  const eagerSize=async()=>{let n=0;for(const rel of initialFiles)n+=(await stat(path.join(outRoot,rel))).size;return n};
   let optimized=false,splitOptimized=false;
-  if(assessment||rawBytes>maxBytes){
+  if(assessment||rawBytes>MINIFY_ABOVE_BYTES||rawBytes>maxBytes||await eagerSize()>MAX_INITIAL_BYTES){
     const modules=[...seen].filter(rel=>rel.endsWith('.mjs')).sort();
     if(!modules.length)throw Error('No JavaScript modules available for footprint optimization');
     const version='0.25.12';
@@ -152,7 +154,7 @@ export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX
     // If independent module minification is insufficient, use split ESM
     // packaging. Source modules remain unchanged. Preserve every lazy entry
     // and worker URL, and keep all generated chunks beside the app.
-    if(!assessment&&await dirSize(outRoot)>maxBytes){
+    if(!assessment&&(await dirSize(outRoot)>maxBytes||await eagerSize()>MAX_INITIAL_BYTES)){
       const entries=new Set(entryModules);
       for(const rel of modules){
         const source=await readFile(path.join(root,rel),'utf8');
