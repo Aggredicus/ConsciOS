@@ -137,7 +137,7 @@ async function loadBrowser(){
   if(models.find(m=>m.id===modelId)?.large&&!$('largeModelConsent').checked){tone($('browserStatus'),'Acknowledge the experimental download and memory requirements first.','warn');return;}
   $('loadBrowser').disabled=true;$('browserModel').disabled=true;$('chooseBrowser').disabled=true;$('chooseExo').disabled=true;$('connectExo').disabled=true;$('browserProgress').hidden=false;tone($('browserStatus'),'Starting…','warn');
   try{
-    state.browserProvider?.dispose?.();if(state.providerKind==='browser')state.provider=null;state.browserProvider=null;
+    const prior=state.browserProvider;if(state.providerKind==='browser')state.provider=null;state.browserProvider=null;await prior?.dispose?.();
     const runtime=await browserRuntime();
     const loaded=await runtime.loadBrowserProvider({
       modelId,
@@ -149,7 +149,7 @@ async function loadBrowser(){
     });
     $('browserBackend').textContent=loaded.execution.reason;
     state.browserProvider=loaded.provider;state.provider=loaded.provider;state.providerKind='browser';
-    tone($('browserStatus'),`${loaded.manifest.label} ready on ${loaded.execution.device} · dedicated worker.`,'ok');
+    tone($('browserStatus'),`${loaded.manifest.label} ready on ${loaded.execution.device} · local runtime.`,'ok');
     tone($('runtimeStatus'),'Worker ready.','ok');setHeader(providerLabel(),'ok');save();
   }finally{$('loadBrowser').disabled=false;$('browserModel').disabled=false;$('chooseBrowser').disabled=false;$('chooseExo').disabled=false;$('connectExo').disabled=false}
 }
