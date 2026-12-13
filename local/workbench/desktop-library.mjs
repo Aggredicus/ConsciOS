@@ -18,14 +18,14 @@ export function mountDesktopLibrary(root){
  const doc=root.ownerDocument,el=(tag,text)=>{const n=doc.createElement(tag);if(text)n.textContent=text;return n};
  const note=el('p','Native desktop candidates, not browser downloads. GGUF sizes are published examples; exo formats may differ. Estimates reserve OS RAM and add 25% of weight size for runtime overhead. Context, GPU VRAM, architecture and backend can change actual fit. No device test yet.');
  note.className='small muted';root.append(note);
- const fields=el('div');fields.className='row';const input=(label,value,min,max)=>{const l=el('label',label),n=el('input');n.type='number';n.min=min;n.max=max;n.step=1;n.value=value;n.className='full';l.append(n);fields.append(l);return n};
+ const fields=el('div');fields.className='field';const input=(label,value,min,max)=>{const l=el('label',label),n=el('input');n.id=label.startsWith('Installed')?'desktopRam':'desktopReserve';n.type='number';n.min=min;n.max=max;n.step=1;n.value=value;n.className='full';l.append(n);fields.append(l);return n};
  const ram=input('Installed RAM (GiB)',128,16,2048),reserve=input('Reserve (GiB)',16,0,512);root.append(fields);
- const rows=el('div');root.append(rows);
+ const rows=el('div');rows.id='desktopModels';root.append(rows);
  const render=()=>{rows.replaceChildren();try{
  for(const m of DESKTOP_MODELS){const fit=estimateDesktopFit(m.weightGB,Number(ram.value),Number(reserve.value)),item=el('div'),title=el('b',m.name),source=el('a','Published weights');
  item.className='field';source.href='https://huggingface.co/'+m.repo;source.target='_blank';source.rel='noopener noreferrer';source.className='link';
  item.append(title,el('p',m.architecture+' · '+m.quant+' · '+m.weightGB+' GB weights · ~'+Math.ceil(fit.estimatedGiB)+' GiB total budget · '+fit.classification),source);
- const search=el('button','Find in connected exo');search.type='button';search.onclick=()=>{const filter=doc.getElementById('exoFilter');if(!filter){alert('Connect to your desktop exo runtime first. Search for '+m.search+' in its native catalog.');return}filter.value=m.search;filter.dispatchEvent(new Event('input'));doc.getElementById('exoCard')?.scrollIntoView({block:'start'});};
+ const search=el('button','Find in connected exo');search.type='button';search.onclick=()=>{const filter=doc.getElementById('exoFilter');if(!filter||doc.getElementById('exoCard')?.hidden){alert('Open and connect to your desktop exo runtime first. Search for '+m.search+' in its native catalog.');return}filter.value=m.search;filter.dispatchEvent(new Event('input'));doc.getElementById('exoCard')?.scrollIntoView({block:'start'});};
  item.append(search);rows.append(item)}
  }catch(e){rows.textContent=e.message}};ram.oninput=reserve.oninput=render;render();
 }
