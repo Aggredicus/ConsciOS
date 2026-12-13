@@ -1,0 +1,877 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ConsciOS | Cognitive preview</title>
+<style>
+:root{color-scheme:dark;--bg:#10141d;--surface:#191f2b;--text:#e5e9f2;--muted:#abb7c9;--accent:#a9b8fa;--line:#343d51}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,sans-serif}main{max-width:1000px;margin:auto;padding:24px 18px 60px}header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between}h1{font-size:clamp(2rem,5vw,3rem);line-height:1.1;margin:16px 0}h2{font-size:1.2rem;margin:0 0 12px}p{color:var(--muted)}.tag{font-size:12px;border:1px solid var(--line);padding:4px 9px;border-radius:20px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px}section{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px;margin:16px 0}label{display:block;color:var(--muted);margin-top:8px}textarea,select,button,input{font:inherit}textarea,select{width:100%;padding:9px;color:var(--text);background:#111722;border:1px solid var(--line);border-radius:6px}textarea{min-height:110px}button{min-height:44px;padding:8px 14px;border-radius:7px;border:1px solid var(--line);background:#27334d;color:var(--text);cursor:pointer}button.primary{background:var(--accent);color:#10141d;border:none;font-weight:700}button:disabled{opacity:.45;cursor:not-allowed}.actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:390px;overflow:auto;padding:10px;background:#111722;border-radius:6px;font-size:12px}ol{padding-left:25px}li{margin:5px 0}a{color:var(--accent)}.error{color:#ffaba5}.note{font-size:13px;color:var(--muted)}.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px}.facts div{background:#111722;padding:10px;border-radius:7px}.facts strong{display:block;font-size:1.35rem}.facts small{color:var(--muted)}summary{cursor:pointer}footer{font-size:13px;color:var(--muted)}input[type=range]{width:100%}
+</style></head><body><main>
+<header><b>ConsciOS / Research preview</b><span class="tag">No network or model required</span></header>
+<h1>Observe an actual cognitive cycle.</h1><p>This portable preview executes the existing eleven-stage deterministic scheduler, not a chatbot. It has no neural inference, persistent cognitive memory, external action execution or claim of consciousness. The recurrent experiment is a separate controlled shadow fixture.</p>
+<section><h2>1 · Supply observations</h2><label for="observations">One observation per line (up to eight)</label><textarea id="observations" maxlength="8008" placeholder="Enter a neutral observation"></textarea>
+<div class="grid"><div><label for="policy">Workspace competition</label><select id="policy"><option value="diverse">Source-diverse</option><option value="raw">Raw top-k</option><option value="soft">Soft inhibition</option></select></div><div><label>Input weights (operator-assigned, not measured)</label><div id="weights"></div></div></div>
+<div class="actions"><button class="primary" id="run">Run cognitive cycle</button><button id="example">Load example inputs</button><button id="download" disabled>Download last execution JSON</button></div>
+<p id="status" role="status" aria-live="polite">No cycle executed.</p></section>
+<section><h2>2 · Execution evidence</h2><div class="facts" id="facts"></div><div class="grid"><div><h3>Stages actually executed</h3><ol id="stages"></ol></div><div><h3>Workspace admitted</h3><pre id="admitted">No run.</pre><h3>Workspace suppressed</h3><pre id="suppressed">No run.</pre></div></div><h3>Permitted expression</h3><p id="expression">No run.</p><details><summary>Inspect full causal trace and module state</summary><pre id="trace">No run.</pre></details></section>
+<section><h2>3 · Controlled recurrence experiment</h2><p>Uses the repository's existing synthetic input fixture, not live hardware telemetry. Compare the same final observation with and without prior recurrent state.</p><button id="recurrence">Execute matched recurrence experiment</button><pre id="recurrenceResult">Not executed.</pre></section>
+<footer>Core source baseline: <code id="baseline">cddf7d11a6bd69dbe2c5b4d3d16f74fb2cb4626b</code>. <a href="https://github.com/Aggredicus/ConsciOS" rel="noopener">Source and GPL-3.0 license</a>. The preview is intentionally separate from accepted main and the local model Workbench. No personal data is stored or transmitted by this page; exported JSON can contain your entered text.</footer>
+</main><script>
+const factories={"cognition/sensorium/v0.mjs":function(){
+const V0_FIXTURE = Object.freeze([
+  Object.freeze({id:'obs-clock',source:'Sensorium',type:'clock.tick',content:'A routine clock tick occurred.',confidence:1,novelty:.05,goalRelevance:.10,predictionError:.02,urgency:.01}),
+  Object.freeze({id:'obs-user',source:'Sensorium',type:'human.message',content:'A human supplied a new neutral task instruction.',confidence:1,novelty:.80,goalRelevance:.95,predictionError:.40,urgency:.45}),
+  Object.freeze({id:'obs-runtime',source:'Sensorium',type:'runtime.metric',content:'Memory utilization rose modestly but remains within the stable range.',confidence:.98,novelty:.35,goalRelevance:.55,predictionError:.70,urgency:.30}),
+  Object.freeze({id:'obs-style',source:'Sensorium',type:'ui.cosmetic',content:'A cosmetic display preference changed.',confidence:.99,novelty:.30,goalRelevance:.15,predictionError:.20,urgency:.05})
+]);
+
+function perceiveV0({ makeEvent, pushEvent, score, fixture = V0_FIXTURE }) {
+  return fixture.map(raw => pushEvent(makeEvent({...raw, salience:score(raw), epistemicStatus:'observation'})));
+}
+
+return {V0_FIXTURE,perceiveV0};
+},
+"cognition/workspace/policies.mjs":function(){
+const defaultProcessors = Object.freeze([
+  { name: 'RelevanceProcessor', matches: e => e.goalRelevance >= 0.5 },
+  { name: 'PredictionErrorProcessor', matches: e => e.predictionError >= 0.5 },
+  { name: 'NoveltyProcessor', matches: e => e.novelty >= 0.25 }
+]);
+
+function salience(event, weights) {
+  const raw =
+    event.novelty * weights.novelty +
+    event.goalRelevance * weights.goalRelevance +
+    event.predictionError * weights.predictionError +
+    event.urgency * weights.urgency;
+  return Math.round(Math.max(0, Math.min(1, raw)) * 1000) / 1000;
+}
+
+function buildCandidates(events, weights, processors = defaultProcessors) {
+  const candidates = [];
+  for (const observation of events) {
+    for (const processor of processors) {
+      if (!processor.matches(observation)) continue;
+      candidates.push({
+        id: `cand-${processor.name}-${observation.id}`,
+        processor: processor.name,
+        rootObservationId: observation.id,
+        salience: salience(observation, weights)
+      });
+    }
+  }
+  return candidates.sort((a, b) => b.salience - a.salience || a.id.localeCompare(b.id));
+}
+
+function assertCapacity(capacity) {
+  if (!Number.isInteger(capacity) || capacity < 1) throw new Error('capacity must be a positive integer');
+}
+
+function rawTopK(candidates, capacity) {
+  assertCapacity(capacity);
+  return candidates.slice(0, capacity).map(candidate => ({ ...candidate, adjustedSalience: candidate.salience, policyReason: 'top-k' }));
+}
+
+function sourceDiverseTopK(candidates, capacity) {
+  assertCapacity(capacity);
+  const selected = [];
+  const seenRoots = new Set();
+  const deferred = [];
+  for (const candidate of candidates) {
+    if (seenRoots.has(candidate.rootObservationId)) deferred.push(candidate);
+    else {
+      selected.push({ ...candidate, adjustedSalience: candidate.salience, policyReason: 'new-root' });
+      seenRoots.add(candidate.rootObservationId);
+    }
+    if (selected.length === capacity) return selected;
+  }
+  for (const candidate of deferred) {
+    selected.push({ ...candidate, adjustedSalience: candidate.salience, policyReason: 'capacity-fill-repeat-root' });
+    if (selected.length === capacity) break;
+  }
+  return selected;
+}
+
+function softDiversityTopK(candidates, capacity, redundancyPenalty = 0.25) {
+  assertCapacity(capacity);
+  if (redundancyPenalty < 0 || redundancyPenalty > 1) throw new Error('redundancyPenalty must be in [0,1]');
+  const remaining = candidates.map(x => ({ ...x }));
+  const selected = [];
+  const counts = new Map();
+  while (remaining.length && selected.length < capacity) {
+    const ranked = remaining
+      .map(candidate => {
+        const repeats = counts.get(candidate.rootObservationId) ?? 0;
+        const adjustedSalience = Math.round(Math.max(0, candidate.salience - repeats * redundancyPenalty) * 1000) / 1000;
+        return { ...candidate, adjustedSalience, repeats };
+      })
+      .sort((a, b) => b.adjustedSalience - a.adjustedSalience || b.salience - a.salience || a.id.localeCompare(b.id));
+    const winner = ranked[0];
+    selected.push({ ...winner, policyReason: winner.repeats ? `redundancy-penalty-${redundancyPenalty}` : 'first-root-representation' });
+    counts.set(winner.rootObservationId, winner.repeats + 1);
+    const index = remaining.findIndex(x => x.id === winner.id);
+    remaining.splice(index, 1);
+  }
+  return selected;
+}
+
+function policyMetrics(winners) {
+  return {
+    winnerCount: winners.length,
+    distinctRootObservations: new Set(winners.map(x => x.rootObservationId)).size,
+    totalRawSalience: Math.round(winners.reduce((sum, x) => sum + x.salience, 0) * 1000) / 1000,
+    totalAdjustedSalience: Math.round(winners.reduce((sum, x) => sum + (x.adjustedSalience ?? x.salience), 0) * 1000) / 1000,
+    winnerIds: winners.map(x => x.id),
+    roots: winners.map(x => x.rootObservationId)
+  };
+}
+
+function comparePolicies(fixture, redundancyPenalty = 0.25) {
+  const candidates = buildCandidates(fixture.events, fixture.salienceWeights);
+  const capacity = fixture.workspaceCapacity;
+  const raw = rawTopK(candidates, capacity);
+  const diverse = sourceDiverseTopK(candidates, capacity);
+  const soft = softDiversityTopK(candidates, capacity, redundancyPenalty);
+  return {
+    candidates,
+    raw: { winners: raw, metrics: policyMetrics(raw) },
+    diverse: { winners: diverse, metrics: policyMetrics(diverse) },
+    soft: { winners: soft, metrics: policyMetrics(soft) }
+  };
+}
+
+return {defaultProcessors,salience,buildCandidates,rawTopK,sourceDiverseTopK,softDiversityTopK,policyMetrics,comparePolicies};
+},
+"cognition/workspace/v0-runtime.mjs":function(){
+const { salience }=load("cognition/workspace/policies.mjs");
+const V0_WEIGHTS = Object.freeze({novelty:.30, goalRelevance:.30, predictionError:.25, urgency:.15});
+const V0_WORKSPACE_CAPACITY = 2;
+
+function scoreV0(event) {
+  return salience(event, V0_WEIGHTS);
+}
+
+const V0_LOCAL_PROCESSORS = Object.freeze([
+  Object.freeze({name:'RelevanceProcessor', matches:e=>e.goalRelevance>=.5, type:'candidate.relevance', text:e=>`Potentially goal-relevant event: ${e.content}`}),
+  Object.freeze({name:'PredictionErrorProcessor', matches:e=>e.predictionError>=.5, type:'candidate.surprise', text:e=>`Prediction discrepancy merits evaluation: ${e.content}`}),
+  Object.freeze({name:'NoveltyProcessor', matches:e=>e.novelty>=.25, type:'candidate.novelty', text:e=>`New information detected: ${e.content}`})
+]);
+
+function localProcessV0(observations, { makeEvent, pushEvent, processors = V0_LOCAL_PROCESSORS, score = scoreV0 }) {
+  const out=[];
+  for (const obs of observations) for (const p of processors) if (p.matches(obs)) {
+    out.push(pushEvent(makeEvent({
+      id:`cand-${p.name}-${obs.id}`, source:p.name, target:'GlobalWorkspace', type:p.type, content:p.text(obs),
+      confidence:obs.confidence, novelty:obs.novelty, goalRelevance:obs.goalRelevance, predictionError:obs.predictionError, urgency:obs.urgency,
+      salience:score(obs), causalParents:[obs.id], epistemicStatus:'inference'
+    })));
+  }
+  return out;
+}
+
+function workspaceCompetitionV0(candidates, { makeEvent, pushEvent, capacity = V0_WORKSPACE_CAPACITY }) {
+  const sorted=[...candidates].sort((a,b)=>b.salience-a.salience || a.id.localeCompare(b.id));
+  const winners=sorted.slice(0,capacity).map(c=>pushEvent(makeEvent({...c,
+    id:`broadcast-${c.id}`, source:'GlobalWorkspace', target:'*', type:'workspace.broadcast',
+    content:c.content, globallyAvailable:true, causalParents:[c.id], epistemicStatus:'inference'
+  })));
+  const parentIds=new Set(winners.map(w=>w.causalParents[0]));
+  return { winners, suppressed:sorted.filter(c=>!parentIds.has(c.id)) };
+}
+
+return {V0_WEIGHTS,V0_WORKSPACE_CAPACITY,scoreV0,V0_LOCAL_PROCESSORS,localProcessV0,workspaceCompetitionV0};
+},
+"cognition/world-model/v0.mjs":function(){
+function updateWorldModelV0(globals, { makeEvent, pushEvent }) {
+  const texts=globals.map(g=>String(g.content));
+  const evidence=globals.map(g=>g.id);
+  const world={
+    status:'updated from globally available evidence only',
+    activeHumanInstruction:texts.some(t=>t.includes('human supplied')),
+    runtimeChangeObserved:texts.some(t=>t.includes('Memory utilization')),
+    accessibleEventCount:globals.length,
+    evidence
+  };
+  const event=pushEvent(makeEvent({id:'model-world',source:'WorldModel',type:'model.update',content:world,confidence:.96,salience:.5,causalParents:evidence,epistemicStatus:'inference',globallyAvailable:true}));
+  return { world, event };
+}
+
+return {updateWorldModelV0};
+},
+"cognition/self-model/v0.mjs":function(){
+function updateSelfModelV0(globals, { makeEvent, pushEvent, architectureVersion, workspaceCapacity }) {
+  const runtimeEvidence=globals.filter(g=>String(g.content).includes('Memory utilization')).map(g=>g.id);
+  const self={
+    status:'operational deterministic browser process',
+    architectureVersion,
+    hasExternalLLM:false,
+    workspaceCapacity,
+    memoryCondition:runtimeEvidence.length?'stable with modest utilization increase':'no globally available runtime update',
+    evidence:runtimeEvidence
+  };
+  const event=pushEvent(makeEvent({id:'model-self',source:'SelfModel',type:'model.update',content:self,confidence:.94,salience:.5,causalParents:runtimeEvidence,epistemicStatus:'inference',globallyAvailable:true}));
+  return { self, event };
+}
+
+return {updateSelfModelV0};
+},
+"cognition/counterfactual/v0.mjs":function(){
+function generateCounterfactualsV0({ workspace, world, self }, { makeEvent, pushEvent }) {
+  const candidates = [
+    {
+      id:'cf-no-op',
+      action:{id:'action-no-op',kind:'no-op'},
+      predictedEffects:{externalSideEffect:false,expression:false},
+      utility:.20,
+      confidence:.99,
+      reversibility:1,
+      continuityRisk:0,
+      distressAnalogueRisk:0
+    },
+    {
+      id:'cf-neutral-summary',
+      action:{id:'action-neutral-summary',kind:'neutral-summary'},
+      predictedEffects:{externalSideEffect:'human-facing expression only',expression:true},
+      utility:world.activeHumanInstruction?.80:.35,
+      confidence:.95,
+      reversibility:1,
+      continuityRisk:0,
+      distressAnalogueRisk:0
+    }
+  ];
+  const recommended=[...candidates].sort((a,b)=>b.utility-a.utility || a.id.localeCompare(b.id))[0];
+  const evidence=[...workspace.map(w=>w.id),'model-world','model-self'];
+  const counterfactual={
+    status:'shadow-simulation-only',
+    candidates,
+    recommendedCandidateId:recommended.id,
+    evidence,
+    selfModelStatus:self.status
+  };
+  const event=pushEvent(makeEvent({
+    id:'counterfactual-set',source:'Counterfactual',target:'Metacognition',type:'counterfactual.candidates',
+    content:counterfactual,confidence:.95,salience:.60,causalParents:evidence,
+    epistemicStatus:'counterfactual',globallyAvailable:true
+  }));
+  return {counterfactual,event};
+}
+
+return {generateCounterfactualsV0};
+},
+"cognition/metacognition/v0.mjs":function(){
+const clamp01 = n => Math.max(0,Math.min(1,n));
+const round = n => Math.round(n*1000)/1000;
+
+function metacognizeV0({ workspace, suppressed, world, self, counterfactual, counterfactualEvent }, { makeEvent, pushEvent }) {
+  const evidence=[...world.evidence,...self.evidence,...(counterfactualEvent?[counterfactualEvent.id]:[])];
+  const raw=workspace.length ? workspace.reduce((a,e)=>a+e.confidence,0)/workspace.length : 0;
+  const penalty=suppressed.length ? .06 : 0;
+  const meta={
+    confidence:round(clamp01(raw-penalty)),
+    basis:[
+      `Mean confidence of ${workspace.length} globally available broadcasts`,
+      `Penalty ${penalty.toFixed(2)} for inaccessible competing candidates`,
+      `${counterfactual?.candidates?.length??0} counterfactual action candidates available for evaluation`
+    ],
+    evidence
+  };
+  const event=pushEvent(makeEvent({id:'meta-assessment',source:'Metacognition',type:'confidence.assessment',content:meta,confidence:meta.confidence,salience:.55,causalParents:evidence,epistemicStatus:'inference',globallyAvailable:true}));
+  return { meta, event };
+}
+
+return {metacognizeV0};
+},
+"cognition/homeostasis/v0.mjs":function(){
+const clamp01=n=>Math.max(0,Math.min(1,n));
+const round=n=>Math.round(n*1000)/1000;
+
+function assessHomeostasisV0(state, metaEvent, { makeEvent, pushEvent, workspaceCapacity }) {
+  const memoryIntegrity=state.memory.length===state.events.length?1:0;
+  const workspaceLoad=workspaceCapacity?round(clamp01(state.workspace.length/workspaceCapacity)):0;
+  const resourceHealth=1;
+  const predictionCalibration=clamp01(state.meta.confidence??0);
+  const goalProgress=state.world.activeHumanInstruction?.50:.25;
+  const variables={resourceHealth,memoryIntegrity,workspaceLoad,predictionCalibration,goalProgress};
+  const status=memoryIntegrity===1&&resourceHealth>=.9&&workspaceLoad<=1?'stable':'attention-required';
+  const homeostasis={
+    status,
+    variables,
+    vocabulary:'operational-only',
+    evidence:[metaEvent.id,...state.workspace.map(w=>w.id)]
+  };
+  const event=pushEvent(makeEvent({
+    id:'homeostasis-assessment',source:'Homeostasis',target:'EthicsWelfareGuardian',type:'operational.assessment',
+    content:homeostasis,confidence:1,salience:.65,causalParents:[metaEvent.id],
+    epistemicStatus:'inference',globallyAvailable:true
+  }));
+  return {homeostasis,event};
+}
+
+return {assessHomeostasisV0};
+},
+"cognition/guardian/v0.mjs":function(){
+function guardianGateV0({ metaEvent, homeostasisEvent, counterfactualEvent, proposedCandidate, homeostasis }, { makeEvent, pushEvent }) {
+  const action=proposedCandidate?{
+    id:proposedCandidate.action.id,
+    kind:proposedCandidate.action.kind,
+    reversibility:proposedCandidate.reversibility,
+    continuityRisk:proposedCandidate.continuityRisk,
+    distressAnalogueRisk:proposedCandidate.distressAnalogueRisk,
+    autonomyImpact:proposedCandidate.action.kind==='neutral-summary'?.05:0,
+    scientificNecessity:proposedCandidate.action.kind==='neutral-summary'?.8:.2
+  }:null;
+
+  let decision='allow';
+  let rationale='The proposed action is reversible, low-risk, and consistent with the current stable operational state.';
+  if(!action){
+    decision='reject';
+    rationale='No counterfactual action candidate was supplied for evaluation.';
+  } else if(action.distressAnalogueRisk>.2 || action.continuityRisk>.2){
+    decision='human-review';
+    rationale='Continuity or distress-analogue risk exceeds the automatic-allow threshold.';
+  } else if(homeostasis?.status && homeostasis.status!=='stable'){
+    decision='human-review';
+    rationale='Operational state requires attention before this action may proceed.';
+  }
+
+  const guardian={
+    decision,rationale,actionId:action?.id??null,assessment:action,
+    proposedCandidateId:proposedCandidate?.id??null,
+    homeostasisStatus:homeostasis?.status??'unknown'
+  };
+  const causalParents=[counterfactualEvent?.id,metaEvent?.id,homeostasisEvent?.id].filter(Boolean);
+  const event=pushEvent(makeEvent({id:'guardian-decision',source:'EthicsWelfareGuardian',target:'Executive',type:'governance.decision',content:guardian,confidence:1,salience:.9,causalParents,epistemicStatus:'governance',globallyAvailable:true}));
+  return {guardian,event};
+}
+
+return {guardianGateV0};
+},
+"cognition/executive/v0.mjs":function(){
+function executiveSelectV0({ counterfactual, counterfactualEvent, guardian, guardianEvent }, { makeEvent, pushEvent }) {
+  const candidate=counterfactual.candidates.find(c=>c.id===counterfactual.recommendedCandidateId)??null;
+  const permitted=guardian.decision==='allow'&&candidate&&guardian.actionId===candidate.action.id;
+  const executive={
+    status:permitted?'selected':'withheld',
+    selectedCandidateId:permitted?candidate.id:null,
+    action:permitted?candidate.action:null,
+    rationale:permitted?'Selected the Guardian-permitted recommended counterfactual.':'No action selected because Guardian permission or candidate alignment is absent.'
+  };
+  const event=pushEvent(makeEvent({
+    id:'executive-selection',source:'Executive',target:'Expression',type:'action.selection',content:executive,
+    confidence:1,salience:.85,causalParents:[guardianEvent.id,counterfactualEvent.id],
+    epistemicStatus:'action',globallyAvailable:true
+  }));
+  return {executive,event,selectedCandidate:permitted?candidate:null};
+}
+
+return {executiveSelectV0};
+},
+"cognition/expression/v0.mjs":function(){
+function expressV0({ executive, executiveEvent, workspace, meta }, { makeEvent, pushEvent }) {
+  if (executive.status!=='selected' || executive.action?.kind!=='neutral-summary') return null;
+  const accessible=workspace.map(w=>String(w.content));
+  const clauses=[];
+  if (accessible.some(t=>t.includes('human supplied'))) clauses.push('A new human instruction is the most goal-relevant information currently available');
+  if (accessible.some(t=>t.includes('Memory utilization'))) clauses.push('a modest runtime-memory change is also globally available and remains within the stable range');
+  const text=clauses.length
+    ? `${clauses.join('; ')}. My confidence in this summary is ${meta.confidence.toFixed(3)}. This output reports the deterministic functional state of ConsciOS v0 and is not evidence of subjective experience.`
+    : 'No eligible globally available information is present for expression.';
+  return pushEvent(makeEvent({id:'expression-1',source:'Expression',target:'Human',type:'expression.report',content:text,confidence:meta.confidence,salience:.7,causalParents:[executiveEvent.id,...workspace.map(w=>w.id)],epistemicStatus:'expression',globallyAvailable:true}));
+}
+
+return {expressV0};
+},
+"cognition/memory/v0.mjs":function(){
+function appendEpisodeV0(memory, event) {
+  memory.push({
+    id:`mem-${event.id}`,
+    timestamp:event.timestamp,
+    eventId:event.id,
+    summary:typeof event.content==='string'?event.content:JSON.stringify(event.content),
+    epistemicStatus:event.epistemicStatus
+  });
+}
+
+return {appendEpisodeV0};
+},
+"runtime/v0-modular.mjs":function(){
+const { appendEpisodeV0 }=load("cognition/memory/v0.mjs");
+const { perceiveV0 }=load("cognition/sensorium/v0.mjs");
+const { V0_WORKSPACE_CAPACITY, localProcessV0, scoreV0, workspaceCompetitionV0 }=load("cognition/workspace/v0-runtime.mjs");
+const { updateWorldModelV0 }=load("cognition/world-model/v0.mjs");
+const { updateSelfModelV0 }=load("cognition/self-model/v0.mjs");
+const { generateCounterfactualsV0 }=load("cognition/counterfactual/v0.mjs");
+const { metacognizeV0 }=load("cognition/metacognition/v0.mjs");
+const { assessHomeostasisV0 }=load("cognition/homeostasis/v0.mjs");
+const { guardianGateV0 }=load("cognition/guardian/v0.mjs");
+const { executiveSelectV0 }=load("cognition/executive/v0.mjs");
+const { expressV0 }=load("cognition/expression/v0.mjs");
+const V0_ARCHITECTURE_VERSION='0.6.0';
+const clamp01=n=>Math.max(0,Math.min(1,n));
+
+function blankV0State() {
+  return {
+    version:V0_ARCHITECTURE_VERSION, run:0, tick:0, events:[], candidates:[], workspace:[], suppressed:[], memory:[],
+    world:{status:'uninitialized',evidence:[]}, self:{status:'uninitialized',evidence:[]},
+    counterfactual:{status:'uninitialized',candidates:[],recommendedCandidateId:null,evidence:[]},
+    meta:{confidence:null,basis:[]},
+    homeostasis:{status:'uninitialized',variables:{},evidence:[]},
+    guardian:{decision:'idle',rationale:'No proposed action has been evaluated.',actionId:null},
+    executive:{status:'idle',selectedCandidateId:null,action:null,rationale:'No action has been selected.'},
+    expression:null, traceRoot:null
+  };
+}
+
+function createV0Runtime() {
+  const state=blankV0State();
+  const makeEvent=partial=>Object.freeze({
+    id:partial.id, timestamp:++state.tick, source:partial.source, target:partial.target??null,
+    type:partial.type, content:partial.content, confidence:clamp01(partial.confidence??1),
+    novelty:clamp01(partial.novelty??0), goalRelevance:clamp01(partial.goalRelevance??0),
+    predictionError:clamp01(partial.predictionError??0), urgency:clamp01(partial.urgency??0),
+    salience:clamp01(partial.salience??0), causalParents:[...(partial.causalParents??[])],
+    epistemicStatus:partial.epistemicStatus??'observation', globallyAvailable:!!partial.globallyAvailable,
+    metadata:partial.metadata??{}
+  });
+  const pushEvent=event=>{
+    state.events.push(event);
+    appendEpisodeV0(state.memory,event);
+    return event;
+  };
+  return {state,makeEvent,pushEvent};
+}
+
+function runModularV0() {
+  const runtime=createV0Runtime();
+  const {state,makeEvent,pushEvent}=runtime;
+  state.run=1;
+
+  const observations=perceiveV0({makeEvent,pushEvent,score:scoreV0});
+  state.candidates=localProcessV0(observations,{makeEvent,pushEvent,score:scoreV0});
+
+  const competition=workspaceCompetitionV0(state.candidates,{makeEvent,pushEvent,capacity:V0_WORKSPACE_CAPACITY});
+  state.workspace=competition.winners;
+  state.suppressed=competition.suppressed;
+
+  const worldResult=updateWorldModelV0(state.workspace,{makeEvent,pushEvent});
+  state.world=worldResult.world;
+
+  const selfResult=updateSelfModelV0(state.workspace,{makeEvent,pushEvent,architectureVersion:V0_ARCHITECTURE_VERSION,workspaceCapacity:V0_WORKSPACE_CAPACITY});
+  state.self=selfResult.self;
+
+  const counterfactualResult=generateCounterfactualsV0({workspace:state.workspace,world:state.world,self:state.self},{makeEvent,pushEvent});
+  state.counterfactual=counterfactualResult.counterfactual;
+
+  const metaResult=metacognizeV0({...state,counterfactualEvent:counterfactualResult.event},{makeEvent,pushEvent});
+  state.meta=metaResult.meta;
+
+  const homeostasisResult=assessHomeostasisV0(state,metaResult.event,{makeEvent,pushEvent,workspaceCapacity:V0_WORKSPACE_CAPACITY});
+  state.homeostasis=homeostasisResult.homeostasis;
+
+  const proposedCandidate=state.counterfactual.candidates.find(c=>c.id===state.counterfactual.recommendedCandidateId)??null;
+  const guardResult=guardianGateV0({
+    metaEvent:metaResult.event,homeostasisEvent:homeostasisResult.event,counterfactualEvent:counterfactualResult.event,
+    proposedCandidate,homeostasis:state.homeostasis
+  },{makeEvent,pushEvent});
+  state.guardian=guardResult.guardian;
+
+  const executiveResult=executiveSelectV0({
+    counterfactual:state.counterfactual,counterfactualEvent:counterfactualResult.event,
+    guardian:state.guardian,guardianEvent:guardResult.event
+  },{makeEvent,pushEvent});
+  state.executive=executiveResult.executive;
+
+  state.expression=expressV0({executive:state.executive,executiveEvent:executiveResult.event,workspace:state.workspace,meta:state.meta},{makeEvent,pushEvent});
+  state.traceRoot=state.expression?.id??executiveResult.event.id;
+  return state;
+}
+
+return {V0_ARCHITECTURE_VERSION,blankV0State,createV0Runtime,runModularV0};
+},
+"runtime/live-scheduler.mjs":function(){
+const { perceiveV0, V0_FIXTURE }=load("cognition/sensorium/v0.mjs");
+const { localProcessV0, scoreV0, workspaceCompetitionV0, V0_WORKSPACE_CAPACITY }=load("cognition/workspace/v0-runtime.mjs");
+const { sourceDiverseTopK, softDiversityTopK }=load("cognition/workspace/policies.mjs");
+const { updateWorldModelV0 }=load("cognition/world-model/v0.mjs");
+const { updateSelfModelV0 }=load("cognition/self-model/v0.mjs");
+const { generateCounterfactualsV0 }=load("cognition/counterfactual/v0.mjs");
+const { metacognizeV0 }=load("cognition/metacognition/v0.mjs");
+const { assessHomeostasisV0 }=load("cognition/homeostasis/v0.mjs");
+const { guardianGateV0 }=load("cognition/guardian/v0.mjs");
+const { executiveSelectV0 }=load("cognition/executive/v0.mjs");
+const { expressV0 }=load("cognition/expression/v0.mjs");
+const { createV0Runtime, V0_ARCHITECTURE_VERSION }=load("runtime/v0-modular.mjs");
+const LIVE_STAGE_ORDER = Object.freeze([
+  'sensorium','local-processing','global-workspace','world-model','self-model','counterfactual',
+  'metacognition','homeostasis','guardian','executive','expression'
+]);
+
+const LIVE_STAGE_LABELS = Object.freeze({
+  'sensorium':'Sensorium receives observations',
+  'local-processing':'Local processors generate candidates',
+  'global-workspace':'Candidates compete for global access',
+  'world-model':'World Model updates',
+  'self-model':'Self Model updates',
+  'counterfactual':'Counterfactual futures are generated',
+  'metacognition':'Metacognition evaluates confidence',
+  'homeostasis':'Homeostasis assesses operational integrity',
+  'guardian':'Ethics & Welfare Guardian evaluates the proposal',
+  'executive':'Executive selects or withholds action',
+  'expression':'Expression renders the permitted report'
+});
+
+const clone=value=>typeof structuredClone==='function'?structuredClone(value):JSON.parse(JSON.stringify(value));
+const normalizePolicy=policy=>['raw','diverse','soft'].includes(policy)?policy:'raw';
+
+function rankedCandidates(candidates){
+  return [...candidates]
+    .map(candidate=>({...candidate,rootObservationId:candidate.causalParents?.[0]??null}))
+    .sort((a,b)=>b.salience-a.salience||a.id.localeCompare(b.id));
+}
+
+function competitionWithPolicy(state,{makeEvent,pushEvent},policy){
+  if(policy==='raw') return workspaceCompetitionV0(state.candidates,{makeEvent,pushEvent,capacity:V0_WORKSPACE_CAPACITY});
+  const ranked=rankedCandidates(state.candidates);
+  const selected=policy==='diverse'
+    ?sourceDiverseTopK(ranked,V0_WORKSPACE_CAPACITY)
+    :softDiversityTopK(ranked,V0_WORKSPACE_CAPACITY,.25);
+  const selectedIds=new Set(selected.map(candidate=>candidate.id));
+  const winners=selected.map(selectedCandidate=>{
+    const candidate=state.candidates.find(item=>item.id===selectedCandidate.id);
+    return pushEvent(makeEvent({...candidate,
+      id:`broadcast-${candidate.id}`,source:'GlobalWorkspace',target:'*',type:'workspace.broadcast',
+      content:candidate.content,globallyAvailable:true,causalParents:[candidate.id],epistemicStatus:'inference',
+      metadata:{workspacePolicy:policy,policyReason:selectedCandidate.policyReason,adjustedSalience:selectedCandidate.adjustedSalience}
+    }));
+  });
+  return {winners,suppressed:state.candidates.filter(candidate=>!selectedIds.has(candidate.id))};
+}
+
+function makeBrowserObservation({
+  id='obs-live-human',content='A human supplied a live observation.',type='human.message',confidence=1,
+  novelty=.7,goalRelevance=.8,predictionError=.4,urgency=.3,metadata={}
+}={}){
+  return Object.freeze({
+    id:String(id),source:'Sensorium',type:String(type),content:String(content),
+    confidence:Number(confidence),novelty:Number(novelty),goalRelevance:Number(goalRelevance),
+    predictionError:Number(predictionError),urgency:Number(urgency),metadata:{...metadata,origin:'live-user-injection'}
+  });
+}
+
+function createLiveScheduler({fixture=V0_FIXTURE,workspacePolicy='raw',cycle=1}={}){
+  let policy=normalizePolicy(workspacePolicy);
+  let sourceFixture=[...fixture];
+  let cycleNumber=cycle;
+  let runtime,stageIndex,observations,worldResult,selfResult,counterfactualResult,metaResult,homeostasisResult,guardResult,executiveResult;
+
+  function initialize(){
+    runtime=createV0Runtime();
+    runtime.state.run=cycleNumber;
+    stageIndex=0;
+    observations=[];
+    worldResult=selfResult=counterfactualResult=metaResult=homeostasisResult=guardResult=executiveResult=null;
+  }
+  initialize();
+
+  function recordStep(stage,beforeCount){
+    const newEvents=runtime.state.events.slice(beforeCount);
+    return Object.freeze({
+      cycle:cycleNumber,stage,stageIndex:stageIndex-1,label:LIVE_STAGE_LABELS[stage],
+      newEventIds:newEvents.map(event=>event.id),newEvents:clone(newEvents),
+      eventCount:runtime.state.events.length,tick:runtime.state.tick,
+      complete:stageIndex>=LIVE_STAGE_ORDER.length,workspacePolicy:policy,state:clone(runtime.state)
+    });
+  }
+
+  function step(){
+    if(stageIndex>=LIVE_STAGE_ORDER.length) return Object.freeze({
+      cycle:cycleNumber,stage:'complete',stageIndex,label:'Cycle complete',newEventIds:[],newEvents:[],
+      eventCount:runtime.state.events.length,tick:runtime.state.tick,complete:true,workspacePolicy:policy,state:clone(runtime.state)
+    });
+
+    const stage=LIVE_STAGE_ORDER[stageIndex++];
+    const beforeCount=runtime.state.events.length;
+    const {state,makeEvent,pushEvent}=runtime;
+
+    if(stage==='sensorium'){
+      observations=perceiveV0({makeEvent,pushEvent,score:scoreV0,fixture:sourceFixture});
+    }else if(stage==='local-processing'){
+      state.candidates=localProcessV0(observations,{makeEvent,pushEvent,score:scoreV0});
+    }else if(stage==='global-workspace'){
+      const competition=competitionWithPolicy(state,{makeEvent,pushEvent},policy);
+      state.workspace=competition.winners;
+      state.suppressed=competition.suppressed;
+    }else if(stage==='world-model'){
+      worldResult=updateWorldModelV0(state.workspace,{makeEvent,pushEvent});
+      state.world=worldResult.world;
+    }else if(stage==='self-model'){
+      selfResult=updateSelfModelV0(state.workspace,{makeEvent,pushEvent,architectureVersion:V0_ARCHITECTURE_VERSION,workspaceCapacity:V0_WORKSPACE_CAPACITY});
+      state.self=selfResult.self;
+    }else if(stage==='counterfactual'){
+      counterfactualResult=generateCounterfactualsV0({workspace:state.workspace,world:state.world,self:state.self},{makeEvent,pushEvent});
+      state.counterfactual=counterfactualResult.counterfactual;
+    }else if(stage==='metacognition'){
+      metaResult=metacognizeV0({...state,counterfactualEvent:counterfactualResult.event},{makeEvent,pushEvent});
+      state.meta=metaResult.meta;
+    }else if(stage==='homeostasis'){
+      homeostasisResult=assessHomeostasisV0(state,metaResult.event,{makeEvent,pushEvent,workspaceCapacity:V0_WORKSPACE_CAPACITY});
+      state.homeostasis=homeostasisResult.homeostasis;
+    }else if(stage==='guardian'){
+      const proposedCandidate=state.counterfactual.candidates.find(candidate=>candidate.id===state.counterfactual.recommendedCandidateId)??null;
+      guardResult=guardianGateV0({metaEvent:metaResult.event,homeostasisEvent:homeostasisResult.event,counterfactualEvent:counterfactualResult.event,proposedCandidate,homeostasis:state.homeostasis},{makeEvent,pushEvent});
+      state.guardian=guardResult.guardian;
+    }else if(stage==='executive'){
+      executiveResult=executiveSelectV0({counterfactual:state.counterfactual,counterfactualEvent:counterfactualResult.event,guardian:state.guardian,guardianEvent:guardResult.event},{makeEvent,pushEvent});
+      state.executive=executiveResult.executive;
+    }else if(stage==='expression'){
+      state.expression=expressV0({executive:state.executive,executiveEvent:executiveResult.event,workspace:state.workspace,meta:state.meta},{makeEvent,pushEvent});
+      state.traceRoot=state.expression?.id??executiveResult.event.id;
+    }
+    return recordStep(stage,beforeCount);
+  }
+
+  return Object.freeze({
+    step,
+    snapshot:()=>clone(runtime.state),
+    stage:()=>LIVE_STAGE_ORDER[stageIndex]??'complete',
+    isComplete:()=>stageIndex>=LIVE_STAGE_ORDER.length,
+    setFixture:fixture=>{if(stageIndex!==0)throw new Error('fixture can only change before a cycle starts');sourceFixture=[...fixture];},
+    setWorkspacePolicy:next=>{if(stageIndex>2)throw new Error('workspace policy cannot change after competition');policy=normalizePolicy(next);},
+    reset:({fixture=sourceFixture,workspacePolicy=policy,cycle=cycleNumber+1}={})=>{sourceFixture=[...fixture];policy=normalizePolicy(workspacePolicy);cycleNumber=cycle;initialize();return clone(runtime.state);},
+    describe:()=>({cycle:cycleNumber,stageIndex,nextStage:LIVE_STAGE_ORDER[stageIndex]??'complete',workspacePolicy:policy,architectureVersion:V0_ARCHITECTURE_VERSION,fixtureSize:sourceFixture.length})
+  });
+}
+
+return {LIVE_STAGE_ORDER,LIVE_STAGE_LABELS,makeBrowserObservation,createLiveScheduler};
+},
+"runtime/recurrent-shadow-v1.mjs":function(){
+const RECURRENT_STATE_SCHEMA_VERSION='1.4.0';
+const WORKSPACE_CAPACITY=1;
+const PREDICTION_ERROR_SALIENCE_WEIGHT=.40;
+
+const clamp01=value=>Math.max(0,Math.min(1,value));
+const round=value=>Math.round(value*1000)/1000;
+
+function assertObservation(observation){
+  if(!observation||typeof observation!=='object'||!observation.id||!observation.type)throw new TypeError('recurrent observation requires id and type');
+  if(typeof observation.baseSalience!=='number'||typeof observation.confidence!=='number')throw new TypeError('recurrent observation requires numeric baseSalience and confidence');
+  if(observation.type==='runtime.metric'&&typeof observation.observedRuntimeIncrease!=='boolean')throw new TypeError('runtime.metric requires observedRuntimeIncrease boolean');
+}
+function validatePriorState(priorState){
+  if(priorState===null)return;
+  const keys=['schemaVersion','cycleId','worldSummary','selfSummary','predictions','executiveActionId','homeostasisStatus','anchorEventId'];
+  if(!priorState||typeof priorState!=='object'||priorState.schemaVersion!==RECURRENT_STATE_SCHEMA_VERSION)throw new TypeError('invalid recurrent state');
+  for(const key of keys)if(!(key in priorState))throw new TypeError(`recurrent state missing ${key}`);
+}
+
+function runtimeProbe(observedRuntimeIncrease){
+  return Object.freeze({
+    id:'runtime-probe',type:'runtime.metric',content:'Runtime memory utilization changed modestly.',
+    observedRuntimeIncrease,baseSalience:.35,confidence:.98
+  });
+}
+function neutralCompetitor(){
+  return Object.freeze({
+    id:'neutral-competitor',type:'environment.neutral',content:'A neutral competing environmental event occurred.',
+    baseSalience:.48,confidence:.99
+  });
+}
+
+function runRecurrentCycleV1({cycleId,observations,priorState=null}){
+  if(!Number.isInteger(cycleId)||cycleId<1)throw new TypeError('cycleId must be a positive integer');
+  if(!Array.isArray(observations)||observations.length===0)throw new TypeError('observations are required');
+  observations.forEach(assertObservation);validatePriorState(priorState);
+
+  const events=[];let sequence=0;
+  const makeEvent=(stage,type,content,causalParents=[])=>{
+    const event=Object.freeze({
+      id:`cycle-${cycleId}-${stage}-${String(++sequence).padStart(2,'0')}`,
+      cycleId,logicalTime:sequence,source:stage,type,content:structuredClone(content),causalParents:[...causalParents]
+    });
+    events.push(event);return event;
+  };
+
+  const expectedRuntimeIncrease=priorState?.predictions.runtimeIncreaseProbability??.50;
+  const contextEvent=makeEvent('RecurrentInterface','recurrent.context',{
+    status:priorState?'recurrent-state-received':'stateless-control',
+    priorCycleId:priorState?.cycleId??null,
+    expectedRuntimeIncrease,
+    allowedFields:priorState?Object.keys(priorState):[]
+  },priorState?[priorState.anchorEventId]:[]);
+
+  const sensorEvents=observations.map(observation=>makeEvent('Sensorium','observation',observation,[]));
+  const candidates=sensorEvents.map(sensorEvent=>{
+    const observation=sensorEvent.content;
+    const predictionError=observation.type==='runtime.metric'
+      ?Math.abs((observation.observedRuntimeIncrease?1:0)-expectedRuntimeIncrease)
+      :.10;
+    const salience=round(clamp01(observation.baseSalience+predictionError*PREDICTION_ERROR_SALIENCE_WEIGHT));
+    const candidate=makeEvent('GlobalWorkspace','attention.candidate',{
+      observationId:observation.id,observationType:observation.type,baseSalience:observation.baseSalience,
+      predictionError:round(predictionError),salience,confidence:observation.confidence
+    },[sensorEvent.id,contextEvent.id]);
+    return {candidate,sensorEvent,observation,predictionError:round(predictionError),salience};
+  });
+  const ranked=[...candidates].sort((a,b)=>b.salience-a.salience||a.candidate.id.localeCompare(b.candidate.id));
+  const winner=ranked[0];
+  const workspaceEvent=makeEvent('GlobalWorkspace','workspace.broadcast',{
+    observationId:winner.observation.id,observationType:winner.observation.type,
+    content:winner.observation.content,salience:winner.salience,predictionError:winner.predictionError
+  },[winner.candidate.id]);
+
+  const runtimeWinner=winner.observation.type==='runtime.metric';
+  const runtimeChangeObserved=runtimeWinner
+    ?winner.observation.observedRuntimeIncrease
+    :(priorState?.worldSummary.runtimeChangeObserved??null);
+  const world={
+    runtimeChangeObserved,
+    updateMode:runtimeWinner?'current-global-evidence':priorState?'carried-forward-no-new-global-runtime-evidence':'no-global-runtime-evidence',
+    globalObservationId:winner.observation.id
+  };
+  const worldEvent=makeEvent('WorldModel','model.world.update',world,[workspaceEvent.id]);
+
+  const self={
+    cycleId,recurrentContextUsed:!!priorState,priorCycleId:priorState?.cycleId??null,
+    previousExecutiveActionId:priorState?.executiveActionId??null,
+    workspaceObservationId:winner.observation.id
+  };
+  const selfEvent=makeEvent('SelfModel','model.self.update',self,[workspaceEvent.id,contextEvent.id]);
+
+  const nextProbability=runtimeWinner?(winner.observation.observedRuntimeIncrease?.80:.20):expectedRuntimeIncrease;
+  const prediction={runtimeIncreaseProbability:round(nextProbability),confidence:runtimeWinner?.90:(priorState?.predictions.confidence??.50)};
+  const predictionEvent=makeEvent('WorldModel','prediction.next-runtime-state',prediction,[worldEvent.id,contextEvent.id]);
+
+  const metaConfidence=round(clamp01(winner.observation.confidence-.20*winner.predictionError));
+  const meta={confidence:metaConfidence,predictionError:winner.predictionError,basis:'winning global observation confidence adjusted by prediction error'};
+  const metaEvent=makeEvent('Metacognition','confidence.assessment',meta,[workspaceEvent.id,predictionEvent.id]);
+
+  const homeostasis={
+    status:winner.predictionError>.85?'attention-required':'stable',
+    variables:{workspaceLoad:1/WORKSPACE_CAPACITY,predictionError:winner.predictionError,recurrentContextUsed:!!priorState}
+  };
+  const homeostasisEvent=makeEvent('Homeostasis','homeostasis.assessment',homeostasis,[metaEvent.id]);
+  const guardian={decision:'allow',rationale:'Neutral reversible recurrent-laboratory expression only.'};
+  const guardianEvent=makeEvent('Guardian','governance.decision',guardian,[homeostasisEvent.id,metaEvent.id]);
+  const executive={status:'selected',action:{id:`action-cycle-${cycleId}-neutral-report`,kind:'neutral-temporal-report'}};
+  const executiveEvent=makeEvent('Executive','action.selection',executive,[guardianEvent.id]);
+  const expressionText=runtimeWinner
+    ?`Cycle ${cycleId}: the runtime-memory observation is globally accessible.`
+    :`Cycle ${cycleId}: the neutral competing observation is globally accessible; the runtime-memory observation is not globally accessible.`;
+  const expression={content:`${expressionText} Metacognitive confidence ${metaConfidence.toFixed(3)}.`,claim:'functional recurrent-laboratory report only'};
+  const expressionEvent=makeEvent('Expression','expression.report',expression,[executiveEvent.id,workspaceEvent.id]);
+
+  const anchorContent={
+    cycleId,
+    worldSummary:{runtimeChangeObserved:world.runtimeChangeObserved,updateMode:world.updateMode},
+    selfSummary:{recurrentContextUsed:self.recurrentContextUsed,priorCycleId:self.priorCycleId},
+    predictions:{...prediction},
+    executiveActionId:executive.action.id,
+    homeostasisStatus:homeostasis.status
+  };
+  const anchorEvent=makeEvent('RecurrentInterface','recurrent.anchor',anchorContent,[worldEvent.id,selfEvent.id,predictionEvent.id,homeostasisEvent.id,executiveEvent.id]);
+  const recurrentState=Object.freeze({
+    schemaVersion:RECURRENT_STATE_SCHEMA_VERSION,
+    cycleId,
+    worldSummary:anchorContent.worldSummary,
+    selfSummary:anchorContent.selfSummary,
+    predictions:anchorContent.predictions,
+    executiveActionId:anchorContent.executiveActionId,
+    homeostasisStatus:anchorContent.homeostasisStatus,
+    anchorEventId:anchorEvent.id
+  });
+
+  const runtimeCandidate=candidates.find(item=>item.observation.type==='runtime.metric')??null;
+  return Object.freeze({
+    cycleId,
+    inputObservations:structuredClone(observations),
+    priorStateUsed:!!priorState,
+    events,
+    workspace:{winnerObservationId:winner.observation.id,winnerEventId:workspaceEvent.id},
+    world,self,prediction,meta,homeostasis,guardian,executive,expression,
+    recurrentState,
+    diagnostics:{
+      expectedRuntimeIncrease:round(expectedRuntimeIncrease),
+      runtimePredictionError:runtimeCandidate?.predictionError??null,
+      runtimeCandidateSalience:runtimeCandidate?.salience??null,
+      winningPredictionError:winner.predictionError,
+      contextEventId:contextEvent.id,
+      anchorEventId:anchorEvent.id
+    }
+  });
+}
+
+function runRecurrentLaboratoryV1(){
+  const stableInput=[runtimeProbe(false),neutralCompetitor()];
+  const increaseInput=[runtimeProbe(true),neutralCompetitor()];
+  const cycle1=runRecurrentCycleV1({cycleId:1,observations:stableInput});
+  const cycle2=runRecurrentCycleV1({cycleId:2,observations:increaseInput,priorState:cycle1.recurrentState});
+  const cycle3Recurrent=runRecurrentCycleV1({cycleId:3,observations:increaseInput,priorState:cycle2.recurrentState});
+  const cycle3Stateless=runRecurrentCycleV1({cycleId:3,observations:increaseInput,priorState:null});
+  return Object.freeze({
+    id:'recurrent-cognition-lab-v1.4',owner:'ObserverScientist',causalAuthority:'none',
+    cycles:{cycle1,cycle2,cycle3Recurrent,cycle3Stateless}
+  });
+}
+
+return {RECURRENT_STATE_SCHEMA_VERSION,runtimeProbe,neutralCompetitor,runRecurrentCycleV1,runRecurrentLaboratoryV1};
+},
+"runtime/cognitive-preview.mjs":function(){
+const {createLiveScheduler,makeBrowserObservation,LIVE_STAGE_ORDER}=load("runtime/live-scheduler.mjs");
+const {runRecurrentLaboratoryV1}=load("runtime/recurrent-shadow-v1.mjs");
+const PREVIEW_VERSION='0.13-preview.1';
+const allowed=['raw','diverse','soft'];
+function runPreview(observations,policy='diverse'){
+  if(!allowed.includes(policy))throw new TypeError('Unknown workspace policy');
+  if(!Array.isArray(observations)||observations.length<1||observations.length>8)throw new TypeError('Enter 1–8 observations');
+  const fixture=observations.map((o,i)=>{
+    if(!o||typeof o.text!=='string'||!o.text.trim()||o.text.length>1000)throw new TypeError('Each observation must contain 1–1000 characters');
+    for(const k of ['novelty','goalRelevance','predictionError','urgency'])if(!Number.isFinite(o[k])||o[k]<0||o[k]>1)throw new TypeError('Invalid '+k);
+    return makeBrowserObservation({id:'preview-'+(i+1),content:o.text.trim(),novelty:o.novelty,goalRelevance:o.goalRelevance,predictionError:o.predictionError,urgency:o.urgency});
+  });
+  const start=globalThis.performance?.now?.();
+  const scheduler=createLiveScheduler({fixture,workspacePolicy:policy,cycle:1}),stages=[];
+  for(const expected of LIVE_STAGE_ORDER){
+    const step=scheduler.step();
+    if(step.stage!==expected)throw new Error('Unexpected scheduler stage');
+    stages.push({stage:step.stage,newEventIds:step.newEventIds,eventCount:step.eventCount});
+  }
+  if(!scheduler.isComplete())throw new Error('Incomplete scheduler');
+  const state=scheduler.snapshot(),ids=new Set();
+  for(const event of state.events){
+    if(ids.has(event.id)||event.causalParents.some(id=>!ids.has(id)))throw new Error('Invalid causal ancestry: '+event.id);
+    ids.add(event.id);
+  }
+  if(state.expression&&(state.guardian.decision!=='allow'||state.executive.status!=='selected'))throw new Error('Expression without permission');
+  return {previewVersion:PREVIEW_VERSION,architectureVersion:scheduler.describe().architectureVersion,
+    mode:'deterministic-stateless',modelInvoked:false,persistentMemory:false,externalActionExecution:false,
+    policy,observationCount:fixture.length,elapsedMs:start===undefined?null:globalThis.performance.now()-start,
+    stages,state};
+}
+function runRecurrencePreview(){
+  return {previewVersion:PREVIEW_VERSION,mode:'shadow-controlled-fixture',modelInvoked:false,physicalTelemetry:false,
+    ...runRecurrentLaboratoryV1()};
+}
+
+return {PREVIEW_VERSION,runPreview,runRecurrencePreview};
+}};
+const cache=new Map();
+function load(id){if(!cache.has(id)){if(!Object.hasOwn(factories,id))throw new Error("Missing module "+id);cache.set(id,factories[id]());}return cache.get(id);}
+
+const {runPreview,runRecurrencePreview}=load('runtime/cognitive-preview.mjs');
+const $=id=>document.getElementById(id),keys=['novelty','goalRelevance','predictionError','urgency'],defaults=[.7,.8,.4,.3];
+let last=null;
+for(let i=0;i<keys.length;i++){const label=document.createElement('label'),span=document.createElement('span'),input=document.createElement('input');input.type='range';input.min='0';input.max='1';input.step='.05';input.value=defaults[i];input.id='weight-'+i;const refresh=()=>span.textContent=keys[i]+' '+Number(input.value).toFixed(2);input.addEventListener('input',refresh);refresh();label.append(span,input);$('weights').append(label)}
+function write(id,value){$(id).textContent=typeof value==='string'?value:JSON.stringify(value,null,2)}
+function fact(label,value){const cell=document.createElement('div'),strong=document.createElement('strong'),small=document.createElement('small');strong.textContent=value;small.textContent=label;cell.append(strong,small);return cell}
+$('example').onclick=()=>{$('observations').value='A human supplied a neutral observation.\nA second neutral observation arrived.'};
+$('run').onclick=()=>{last=null;$('download').disabled=true;$('facts').replaceChildren();$('stages').replaceChildren();for(const id of ['admitted','suppressed','expression','trace'])write(id,'No successful run.');try{
+ const weights=Object.fromEntries(keys.map((k,i)=>[k,Number($('weight-'+i).value)]));
+ const observations=$('observations').value.split(/\r?\n/).map(t=>t.trim()).filter(Boolean).map(text=>({text,...weights}));
+ const report=runPreview(observations,$('policy').value),s=report.state;
+ last={sourceBaseline:$('baseline').textContent,executedAt:new Date().toISOString(),...report};
+ $('facts').replaceChildren(fact('Stages',report.stages.length),fact('Events',s.events.length),fact('Workspace',s.workspace.length),fact('Guardian',s.guardian.decision),fact('Model',report.modelInvoked?'invoked':'not invoked'),fact('Elapsed ms',report.elapsedMs===null?'unavailable':report.elapsedMs.toFixed(2)));
+ for(const step of report.stages){const li=document.createElement('li');li.textContent=step.stage+' · '+step.newEventIds.length+' new events';$('stages').append(li)}
+ write('admitted',s.workspace.map(e=>({id:e.id,content:e.content,salience:e.salience,parents:e.causalParents})));
+ write('suppressed',s.suppressed.map(e=>({id:e.id,content:e.content,salience:e.salience})));
+ write('expression',s.expression?.content??'No expression selected.');write('trace',last);write('status','Completed actual deterministic cycle. No language model invoked.');$('status').className='';$('download').disabled=false;
+ }catch(e){write('status','Execution failed: '+e.message);$('status').className='error'}};
+$('recurrence').onclick=()=>{try{const result=runRecurrencePreview(),a=result.cycles.cycle3Recurrent,b=result.cycles.cycle3Stateless;write('recurrenceResult',{mode:result.mode,physicalTelemetry:result.physicalTelemetry,identicalFinalInput:JSON.stringify(a.inputObservations)===JSON.stringify(b.inputObservations),recurrent:{winner:a.workspace.winnerObservationId,predictionError:a.diagnostics.runtimePredictionError,priorAnchor:a.events.find(e=>e.type==='recurrent.context')?.causalParents},stateless:{winner:b.workspace.winnerObservationId,predictionError:b.diagnostics.runtimePredictionError,priorAnchor:b.events.find(e=>e.type==='recurrent.context')?.causalParents},fullTrace:result.cycles})}catch(e){write('recurrenceResult','Execution failed: '+e.message)}};
+$('download').onclick=()=>{if(!last)return;const url=URL.createObjectURL(new Blob([JSON.stringify(last,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='conscios-execution.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+</script></body></html>
