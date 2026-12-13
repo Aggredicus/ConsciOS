@@ -3,7 +3,7 @@ import http from 'node:http';
 import {createExoInferenceProvider} from '../../../runtime/models/exo-provider.mjs';
 
 const modelId='mlx-community/Qwen3-sim';
-let placed=false;
+let placed=false,streamMode='normal',holdPlacement=false,placementWaiting=false;
 const requests=[];
 
 function json(res,status,payload){
@@ -45,6 +45,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(url.pathname==='/instance/await'){
     res.writeHead(200,{'Content-Type':'text/event-stream','Access-Control-Allow-Origin':'*','Cache-Control':'no-cache'});
+    if(holdPlacement){placementWaiting=true;res.on('close',()=>{if(!res.writableEnded)res.end()});return;}
     if(placed)res.end(`data: {"type":"ready","instance":{"MlxRingInstance":{"shardAssignments":{"modelId":"${modelId}"}}}}\n\n`);
     else res.end(`data: {"type":"timeout","message":"No instance found for model ${modelId}"}\n\n`);
     return;
@@ -54,6 +55,11 @@ const server=http.createServer(async(req,res)=>{
     let body='';for await(const chunk of req)body+=chunk;
     const parsed=JSON.parse(body||'{}');
     assert.equal(parsed.model,modelId);
+    if(parsed.stream){res.writeHead(200,{'Content-Type':'text/event-stream'});
+      res.write('data: {"choices":[{"delta":{"content":"SIM_"}}]}\n\n');
+      if(streamMode==='truncated')return res.end();
+      return res.end('data: {"choices":[{"delta":{"content":"EXO_OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+    }
     return json(res,200,{id:'sim-chat',choices:[{index:0,message:{role:'assistant',content:'SIM_EXO_OK'},finish_reason:'stop'}]});
   }
   json(res,404,{detail:'not found'});
@@ -98,6 +104,30 @@ try{
   const refreshed=await provider.refreshRuntime();
   assert.ok(refreshed.activeModels.includes(modelId),'runtime refresh should observe the placed model');
   assert.equal(refreshed.cluster.instanceCount,1);
+
+
+  const chunks=[];const streamed=await provider.infer({...input,requestId:'stream'},{onText:x=>chunks.push(x)});
+  assert.equal(streamed.status,'ok');assert.equal(chunks.join(''),'SIM_EXO_OK');
+  streamMode='truncated';const partial=await provider.infer({...input,requestId:'truncated'},{onText:()=>{}});
+  assert.equal(partial.status,'error');assert.equal(partial.content,null);assert.match(partial.failure,/completion marker/);
+  streamMode='normal';
+  placed=false;const activeOnly=createExoInferenceProvider({endpoint,modelId,allowPlacement:false});
+  const before=requests.filter(x=>x.path==='/place_instance').length;
+  const missing=await activeOnly.infer({...input,requestId:'active-only'});
+  assert.equal(missing.status,'error');assert.match(missing.failure,/automatic placement disabled/);
+  assert.equal(requests.filter(x=>x.path==='/place_instance').length,before);
+  const replaced=await provider.infer({...input,requestId:'stale-instance'});
+  assert.equal(replaced.status,'ok');assert.equal(requests.filter(x=>x.path==='/place_instance').length,before+1);
+  placed=false;holdPlacement=true;
+  const pending=provider.infer({...input,requestId:'cancel-placement'});
+  for(let i=0;i<200&&!placementWaiting;i++)await new Promise(r=>setTimeout(r,5));
+  assert.equal(placementWaiting,true);
+  await assert.rejects(provider.infer({...input,requestId:'parallel'}),/already active/);
+  assert.throws(()=>provider.setModel('other-model'),/active exo request/);
+  provider.cancel();
+  const cancelled=await pending;assert.equal(cancelled.status,'cancelled');
+  assert.equal(provider.busy,false);holdPlacement=false;
+  console.log('exo recovery controls passed against simulated HTTP server: streaming termination, partial rejection, no-placement mode, stale instance, cancel during placement and concurrency. No real cluster inference.');
 
   console.log('Simulated exo runtime verification passed: real HTTP transport, resource snapshot, downloaded-model discovery, automatic placement, readiness wait, and chat completion.');
 }finally{
