@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import {mkdir,readFile,readdir,rm,stat,writeFile,copyFile} from 'node:fs/promises';
+import {mkdir,readFile,readdir,rm,stat,writeFile,copyFile,rename} from 'node:fs/promises';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
@@ -90,8 +90,8 @@ export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX
   await writeFile(path.join(outRoot,'.nojekyll'),'','utf8');
   const rawBytes=await dirSize(outRoot);
   // Preserve the existing deployment cap. Optimize emitted ESM only when required;
-  // never modify source, bundle modules, remove diagnostics or raise the budget.
-  let optimized=false;
+  // never modify source, remove diagnostics or raise the budget.
+  let optimized=false,splitOptimized=false;
   if(rawBytes>maxBytes){
     const modules=[...seen].filter(rel=>rel.endsWith('.mjs')).sort();
     if(!modules.length)throw Error('No JavaScript modules available for footprint optimization');
@@ -105,6 +105,58 @@ export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX
     const css=path.join(outRoot,'local/workbench/app.css');
     execFileSync('npm',['exec','--yes','--package=esbuild@'+version,'--','esbuild',css,'--minify','--legal-comments=inline','--outfile='+css,'--allow-overwrite','--log-level=warning'],{cwd:root,stdio:'inherit',timeout:120000});
     optimized=true;
+    // If independent module minification is insufficient, use split ESM
+    // packaging. Source modules remain unchanged. Preserve every lazy entry
+    // and worker URL, and keep all generated chunks beside the app.
+    if(await dirSize(outRoot)>maxBytes){
+      const entries=new Set(entryModules);
+      for(const rel of modules){
+        const source=await readFile(path.join(root,rel),'utf8');
+        const base=path.posix.dirname(rel);
+        for(const spec of [...dynamicSpecs(source),...assetSpecs(source)]){
+          if(!localSpec(spec))continue;
+          const target=normalized(path.posix.join(base,spec));
+          if(!target.startsWith('local/workbench/')||!target.endsWith('.mjs'))throw Error('Split optimizer cannot relocate entry '+target);
+          entries.add(target);
+        }
+        if(source.includes('import.meta.url')&&(!rel.startsWith('local/workbench/')||!assetSpecs(source).length))throw Error('Unreviewed import.meta.url relocation: '+rel);
+      }
+      const temp=path.join(outRoot,'.split-build'),meta=path.join(temp,'meta.json');
+      await mkdir(temp,{recursive:true});
+      execFileSync('npm',['exec','--yes','--package=esbuild@'+version,'--','esbuild',...[...entries].sort(),
+        '--bundle','--splitting','--platform=browser','--format=esm','--target=es2022','--minify','--legal-comments=inline','--charset=utf8',
+        '--external:https://*','--external:http://*','--out-extension:.js=.mjs','--outbase='+root,'--outdir='+temp,
+        '--chunk-names=local/workbench/chunk-[hash]','--entry-names=[dir]/[name]','--metafile='+meta,'--log-level=warning'],
+        {cwd:root,stdio:'inherit',timeout:120000});
+      const metadata=JSON.parse(await readFile(meta,'utf8')),outputs=new Map();
+      for(const [key,value] of Object.entries(metadata.outputs)){
+        const absolute=path.resolve(root,key),rel=normalized(path.relative(temp,absolute));
+        if(!rel.startsWith('local/workbench/')||!rel.endsWith('.mjs'))throw Error('Unexpected split output '+rel);
+        outputs.set(rel,value);
+      }
+      for(const entry of entries)if(!outputs.has(entry))throw Error('Missing split entry '+entry);
+      // Account for all eager imports in the emitted graph (not just the app).
+      const eager=new Set();
+      function visit(rel){
+        if(eager.has(rel))return;eager.add(rel);
+        const record=outputs.get(rel);if(!record)throw Error('Missing eager output '+rel);
+        for(const dep of record.imports??[]){
+          if(dep.external)continue;
+          const target=normalized(path.relative(temp,path.resolve(root,dep.path)));
+          if(!outputs.has(target))throw Error('Unresolved split dependency '+dep.path);
+          if(dep.kind==='import-statement')visit(target);
+        }
+      }
+      for(const entry of entryModules)visit(entry);
+      for(const rel of modules)await rm(path.join(outRoot,rel));
+      for(const rel of outputs.keys()){
+        const dst=path.join(outRoot,rel);await mkdir(path.dirname(dst),{recursive:true});await rename(path.join(temp,rel),dst);
+      }
+      await rm(temp,{recursive:true,force:true});
+      for(const rel of modules)initialFiles.delete(rel);
+      for(const rel of eager)initialFiles.add(rel);
+      splitOptimized=true;
+    }
   }
   const totalBytes=await dirSize(outRoot);
   const files=[];
@@ -120,7 +172,7 @@ export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX
   if(forbidden.length)throw new Error(`Compact Pages closure pulled legacy UI code: ${forbidden.map(file=>file.path).join(', ')}`);
   const initialBytes=files.filter(file=>initialFiles.has(file.path)).reduce((sum,file)=>sum+file.bytes,0);
   if(initialBytes>MAX_INITIAL_BYTES)throw new Error(`Initial app shell ${initialBytes} bytes exceeds budget ${MAX_INITIAL_BYTES}`);
-  const report={format:'conscios-pages-footprint/v1',rawBytes,optimized,optimizer:optimized?'esbuild@0.25.12':null,totalBytes,maxBytes:Number.isFinite(maxBytes)?maxBytes:null,initialBytes,maxInitialBytes:MAX_INITIAL_BYTES,fileCount:files.length,files};
+  const report={format:'conscios-pages-footprint/v1',rawBytes,optimized,optimizer:splitOptimized?'esbuild@0.25.12 split ESM':optimized?'esbuild@0.25.12':null,totalBytes,maxBytes:Number.isFinite(maxBytes)?maxBytes:null,initialBytes,maxInitialBytes:MAX_INITIAL_BYTES,fileCount:files.length,files};
   if(totalBytes>maxBytes)throw new Error(`Pages footprint ${totalBytes} bytes exceeds budget ${maxBytes}`);
   return report;
 }

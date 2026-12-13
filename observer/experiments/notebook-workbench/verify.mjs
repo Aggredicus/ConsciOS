@@ -197,3 +197,28 @@ console.log('Compact ConsciOS verification passed: Chat/Runtime/Landscape UX, la
 await import('./verify-isolated-host.mjs');
 
 await import('./verify-device-launch.mjs');
+
+{
+ // Controlled scoring/transport fixtures only; not real neural performance.
+ const {createMathProbe,scoreMathProbe,runMathProbe}=await import('../../../local/workbench/math-probe.mjs');
+ const challenge=createMathProbe(()=>0);
+ assert.deepEqual(challenge.expected,{product:132,dividend:135,quotient:19,remainder:2});
+ assert.equal(scoreMathProbe(challenge,JSON.stringify(challenge.expected)).allStepsCorrect,true);
+ const wrong=scoreMathProbe(challenge,JSON.stringify({...challenge.expected,product:131}));
+ assert.equal(wrong.answerCorrect,true);assert.equal(wrong.allStepsCorrect,false);
+ assert.equal(scoreMathProbe(challenge,'{"product":132,"product":132,"dividend":135,"quotient":19,"remainder":2}').parseable,false);
+ assert.equal(scoreMathProbe(challenge,'I think 2').parseable,false);
+ assert.equal(scoreMathProbe(challenge,JSON.stringify({...challenge.expected,remainder:"2"})).parseable,false);
+ assert.equal(scoreMathProbe(challenge,JSON.stringify({...challenge.expected,quotient:18})).divisionIdentity,false);
+ let captured;
+ const fake={infer:async input=>{captured=input;return {status:'ok',content:{text:JSON.stringify(challenge.expected)},provider:{kind:'deterministic-mock'},timing:{deterministicSteps:1}}}};
+ const probe=await runMathProbe({provider:fake,challenge,requestId:'fixture',inputTokens:512,outputTokens:128});
+ assert.deepEqual(captured.conversationMessages,[{role:'user',content:challenge.prompt}]);
+ assert.deepEqual(captured.contextManifest,[]);assert.deepEqual(captured.causalSourceIds,[]);
+ assert.equal(captured.maxInputTokens,512);assert.equal(captured.maxResponseUnits,128);
+ assert.equal(probe.score.allStepsCorrect,true);
+ assert.equal((await runMathProbe({provider:{infer:async()=>({status:'cancelled'})},challenge,requestId:'cancel'})).score,null);
+ assert.equal((await runMathProbe({provider:{infer:async()=>({status:'ok',content:{text:'x'.repeat(6001)}})},challenge,requestId:'oversized'})).score,null);
+ assert.ok(readFileSync('local/workbench/session-logs.mjs','utf8').includes("j.event('math-probe',report)"));
+ console.log('Math probe scoring and fresh-context transport fixtures passed; no real model inference measured.');
+}
