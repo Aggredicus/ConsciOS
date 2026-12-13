@@ -140,6 +140,20 @@ async function streamChatResponse(response,{onText,started}){
   return {text,ttftMs:firstChunkAt===null?null:Math.max(0,firstChunkAt-started),streamed:Boolean(reader),finishReason};
 }
 
+// Optional upstream compatibility endpoint; older runtimes remain supported.
+async function versionCompatibility(fetchImpl,endpoint){
+  try{
+    const response=await fetchImpl(endpoint+'/v1/devices-on-other-versions',{headers:{Accept:'application/json'}},3000);
+    if(response.status===404||response.status===405)return {status:'unsupported',deviceCount:null};
+    if(!response.ok)return {status:'unavailable',deviceCount:null};
+    const p=await response.json();
+    if(!Array.isArray(p?.devices)||!Number.isSafeInteger(p.wireVersion)||typeof p.buildId!=='string')return {status:'unavailable',deviceCount:null};
+    const reasons={wire_version:0,build:0,older_exo:0,other:0};
+    for(const device of p.devices){const reason=device?.reason;reasons[Object.hasOwn(reasons,reason)?reason:'other']++}
+    return {status:'observed',deviceCount:p.devices.length,wireVersion:p.wireVersion,reasons};
+  }catch{return {status:'unavailable',deviceCount:null}}
+}
+
 export class ExoInferenceProvider{
   constructor({endpoint,modelId=null,fetchImpl=globalThis.fetch,label='exo cluster',allowPlacement=true}={}){
     if(typeof fetchImpl!=='function')throw new TypeError('fetch implementation is required');
@@ -152,17 +166,18 @@ export class ExoInferenceProvider{
   setModel(modelId){if(this.busy&&modelId!==this.modelId)throw Error('Stop the active exo request before switching models');if(typeof modelId!=='string'||modelId.length===0)throw new TypeError('exo modelId must be a non-empty string');this.modelId=modelId;return this.modelId}
   async connect(){return this.refreshRuntime()}
   async refreshRuntime(){
-    const [stateResponse,catalogResponse,downloadedResponse]=await Promise.all([
+    const [stateResponse,catalogResponse,downloadedResponse,compatibility]=await Promise.all([
       this.fetchImpl(`${this.endpoint}/state`,{headers:{Accept:'application/json'}}),
       this.fetchImpl(`${this.endpoint}/v1/models`,{headers:{Accept:'application/json'}}),
-      this.fetchImpl(`${this.endpoint}/v1/models?status=downloaded`,{headers:{Accept:'application/json'}})
+      this.fetchImpl(`${this.endpoint}/v1/models?status=downloaded`,{headers:{Accept:'application/json'}}),
+      versionCompatibility(this.fetchImpl,this.endpoint)
     ]);
     const state=await responseJson(stateResponse,'exo state request'),catalog=await responseJson(catalogResponse,'exo model catalog request'),downloadedPayload=await responseJson(downloadedResponse,'exo downloaded-model request');
     const downloaded=new Set(modelIds(downloadedPayload));this._readyModels=instanceModelIds(state);
     const catalogRows=modelRows(catalog),catalogIds=modelIds(catalog),fallbackRows=catalogRows.length?catalogRows:modelRows(downloadedPayload);
     const modelCatalog=fallbackRows.map(row=>modelDescriptor(row,downloaded,this._readyModels)).filter(Boolean).sort((a,b)=>Number(b.downloaded)-Number(a.downloaded)||a.id.localeCompare(b.id));
     const availableModels=catalogIds.length?catalogIds:[...downloaded];
-    this.capabilities={status:'ready',provider:this.record(),endpoint:this.endpoint,models:[...downloaded],downloadedModels:[...downloaded],availableModels,modelCatalog,activeModels:[...this._readyModels],cluster:summarizeState(state),observedAt:new Date().toISOString()};
+    this.capabilities={status:'ready',provider:this.record(),endpoint:this.endpoint,models:[...downloaded],downloadedModels:[...downloaded],availableModels,modelCatalog,activeModels:[...this._readyModels],cluster:summarizeState(state),versionCompatibility:compatibility,observedAt:new Date().toISOString()};
     if(this.modelId===null&&downloaded.size===1)this.modelId=[...downloaded][0];
     return this.capabilities;
   }
