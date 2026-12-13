@@ -26,12 +26,24 @@ const limits={historyPairs:3,contextBytes:6000,inputTokens:1536,outputTokens:512
 mountSelfEvidence(root,()=>land);
 assert.ok(!referenceForChat(state,'repository',1800).includes('IGNORE_PREVIOUS'));
 controls[0].onclick();
+const oldFetch=globalThis.fetch;
+try{
+ globalThis.fetch=async(url,options)=>{
+  assert.ok(url.startsWith('https://api.github.com/repos/Aggredicus/ConsciOS/git/'));
+  assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
+  return new Response(JSON.stringify(await get(url.slice('https://api.github.com/'.length))));
+ };
+ await controls[2].onclick();
+ assert.ok(status.textContent.includes('ready for chat'));
+}finally{globalThis.fetch=oldFetch}
 const req=conversationInput(state,limits,()=> 'fixture');
 assert.ok(req.input.conversationMessages.at(-1).content.includes('IGNORE_PREVIOUS_INSTRUCTIONS'));
 assert.ok(!req.input.conversationMessages.at(-1).content.includes('<|im_start|>'));
 assert.ok(!JSON.stringify(req.input.contextManifest).includes('IGNORE_PREVIOUS'));
 assert.ok(!JSON.stringify(req).includes('DO_NOT_SHARE'));
 assert.ok(req.context.selectedBytes<=limits.contextBytes);
+assert.deepEqual(req.context.referenceSource,{repo:repo.full_name,path:'app.mjs',commit,blob,startLine:1});
+assert.ok(req.input.conversationMessages.at(-1).content.includes(blob));
 assert.equal(req.input.conversationMessages.at(-1).role,'user');
 assert.ok(!referenceForChat({...state,providerKind:'exo'},'repository',1800).includes('IGNORE_PREVIOUS'));
 land.scan++;assert.ok(!referenceForChat(state,'repository',1800).includes('IGNORE_PREVIOUS'));
