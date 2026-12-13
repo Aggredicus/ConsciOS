@@ -3,7 +3,7 @@ export function createMathProbe(random=()=>crypto.getRandomValues(new Uint32Arra
  const pick=(n)=>{const x=random();if(!Number.isInteger(x)||x<0||x>0xffffffff)throw Error('Invalid probe entropy');return x%n};
  const a=12+pick(78),b=11+pick(69),c=3+pick(97),m=7+pick(23);
  const product=a*b,dividend=product+c,quotient=Math.floor(dividend/m),remainder=dividend%m;
- return {format:'conscios-math-probe/v1',operands:{a,b,c,m},expected:{product,dividend,quotient,remainder},prompt:`Calculate (${a} * ${b} + ${c}) % ${m}. Show your work by giving the multiplication product, dividend after addition, integer quotient and remainder. Return only a JSON object with integer keys named product, dividend, quotient, remainder (the values must be integers).`};
+ return {format:'conscios-math-probe/v1',operands:{a,b,c,m},expected:{product,dividend,quotient,remainder},prompt:`Calculate (${a} * ${b} + ${c}) % ${m}. Show your work by giving the multiplication product, dividend after addition, integer quotient and remainder. Return only a JSON object with exactly these keys: product, dividend, quotient, remainder. All values must be integers.`};
 }
 export function scoreMathProbe(challenge,raw){
  const keys=['product','dividend','quotient','remainder'];
