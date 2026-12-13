@@ -79,7 +79,7 @@ function streamBubble(){
   let text='',frame=0;const draw=()=>{bubble.textContent=text||'Thinking…';root.scrollTop=root.scrollHeight;frame=0};
   return {push(chunk){text+=chunk;if(!frame)frame=requestAnimationFrame(draw)},remove(){if(frame)cancelAnimationFrame(frame);row.remove()}};
 }
-async function sendMessage(text){
+async function sendMessage(text,{retry=false}={}){
   if(state.busy)return;
   const prompt=String(text??'').trim();if(!prompt)return;
   if(!state.provider){
@@ -87,7 +87,8 @@ async function sendMessage(text){
     tone($('runtimeStatus'),state.providerKind==='exo'?'Connect exo.':'Load a model first.','warn');
     return;
   }
-  pushMessage({role:'user',content:prompt});state.lastProvenance=null;save();renderMessages();$('prompt').value='';resizePrompt();setBusy(true);
+  if(!retry)pushMessage({role:'user',content:prompt});else if(state.messages.at(-1)?.role!=='user'||state.messages.at(-1)?.content!==prompt)return;
+  state.lastProvenance=null;$('provenance').textContent='Running…';save();renderMessages();$('prompt').value='';resizePrompt();setBusy(true);
   const live=streamBubble();setHeader('responding…','warn');
   try{
     const loaded=state.browserProvider?.provenance?.().modelId,selected=models.find(m=>m.id===state.loadedModelId),prefs=readLimits();const request=makeInput(state,limitsFor(prefs,{large:state.providerKind==='browser'&&!!selected?.large,exo:state.providerKind==='exo',smallQwen:state.providerKind==='browser'&&state.loadedModelId==='qwen3-0.6b'}),safeId);journal?.begin({...request.context,requestId:request.input.requestId,model:loaded||providerLabel()});
@@ -106,8 +107,8 @@ async function sendMessage(text){
     $('provenance').textContent=JSON.stringify(state.lastProvenance,null,2);
     setHeader(`${providerLabel()}${latencyLabel(result.timing)?` · ${latencyLabel(result.timing)}`:''}`,'ok');save();renderMessages();
   }catch(error){
-    live.remove();journal?.error('inference',error?.message||error);pushMessage({role:'assistant',content:`Runtime error: ${error?.message||error}`,provider:'system'});save();
-    if(state.providerKind==='browser'&&!String(error?.message).includes('CONSCIOS_CONTEXT_LIMIT')){state.browserProvider?.dispose?.();state.browserProvider=state.provider=null;}
+    live.remove();journal?.error('inference',error?.message||error);$('provenance').textContent='Request failed; see session diagnostics.';save();alert(`Runtime error: ${error?.message||error}`);
+    if(state.providerKind==='browser'&&!String(error?.message).includes('CONSCIOS_CONTEXT_LIMIT')){const failed=state.browserProvider;state.browserProvider=state.provider=null;await Promise.resolve(failed?.dispose?.()).catch(e=>journal?.error('inference',e?.message||e));}
     setHeader('error','bad');renderMessages();
   }finally{journal?.end();setBusy(false);$('prompt').focus()}
 }
@@ -169,7 +170,7 @@ async function init(){
   const params=new URLSearchParams(location.search);
   const requested=params.get('provider')||saved.preferredProvider||'auto';
   const settings=await import('./resource-settings.mjs');limitsFor=settings.effectiveSettings;readLimits=settings.mountResourceSettings($('clearChat').parentElement,localStorage,state);makeInput=(await import('./conversation-input.mjs')).conversationInput;
-  journal=(await import('./session-logs.mjs')).mountSessionLogs({state,save,render:renderMessages,tone});
+  journal=(await import('./session-logs.mjs')).mountSessionLogs({state,save,render:renderMessages,tone,retry:()=>{const m=state.messages.at(-1);if(m?.role==='user')sendMessage(m.content,{retry:true})}});
   performance.mark('conscios-catalog-ready');
   if(requested==='exo'){
     chooseProvider('exo');
