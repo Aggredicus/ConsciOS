@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {existsSync,readFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join,resolve,sep} from 'node:path';
+import {join,resolve,sep,basename} from 'node:path';
+import {buildPagesSite} from '../../../scripts/build-pages-site.mjs';
 import {spawn} from 'node:child_process';
 import {createHash,randomBytes} from 'node:crypto';
 import {COMPACT_MODELS} from '../../../runtime/models/compact-models.mjs';
@@ -16,7 +17,8 @@ const selected=process.argv.includes('--all')?manifests:manifests.filter(m=>(ids
 assert.ok(selected.length&&(!ids.length||selected.length===new Set(ids).size),'Unknown or missing model IDs');
 const chrome=[process.env.CONSCIOS_BROWSER_BINARY,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser'].filter(Boolean).find(existsSync);
 if(!chrome)throw Error('Real model matrix blocked: Chrome unavailable');
-const root=resolve('.');
+const root=mkdtempSync(join(resolve('.'),'.model-matrix-site-'));
+try{console.log('ACTUAL DEPLOYMENT BUILD '+JSON.stringify(await buildPagesSite({output:basename(root)})))}catch(error){rmSync(root,{recursive:true,force:true});throw error}
 const server=createServer((req,res)=>{
  try{
  const u=new URL(req.url,'http://localhost'),p=u.pathname==='/'?'local/workbench/index.html':decodeURIComponent(u.pathname).slice(1),file=resolve(root,p);
@@ -62,4 +64,4 @@ try{
  for(const m of selected){try{receipts.push(await run(m))}catch(e){const receipt={id:m.id,status:'failed-or-blocked',reason:String(e.message)};receipts.push(receipt);console.error('REAL_MODEL_RECEIPT '+JSON.stringify(receipt))}}
  console.log('REAL_MODEL_MATRIX '+JSON.stringify(receipts));
  assert.ok(receipts.every(x=>x.status==='generated'),'One or more models did not execute successfully');
-}finally{await new Promise(ok=>server.close(ok))}
+}finally{await new Promise(ok=>server.close(ok));rmSync(root,{recursive:true,force:true})}
