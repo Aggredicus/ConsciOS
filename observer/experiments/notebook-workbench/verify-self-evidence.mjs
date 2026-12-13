@@ -13,12 +13,14 @@ const get=async path=>{
  throw Error('Unexpected fixture request: '+path)
 };
 const source=await readSource(repo,'app.mjs',get);assert.equal(source.commit,commit);assert.equal(source.text,text);assert.equal(source.blob,blob);
+const historical=await readSource(repo,'app.mjs',async p=>{assert.ok(!p.includes('/ref/heads/'));return get(p)},commit);assert.deepEqual(historical,source);
+await assert.rejects(readSource(repo,'app.mjs',()=>{throw Error('Unexpected network call')},'main'),/exact 40-character/);
 await assert.rejects(readSource({...repo,private:true},'app.mjs',get),/public/);
 await assert.rejects(readSource(repo,'../app.mjs',get),/path/);
 await assert.rejects(readSource(repo,'app.mjs',async p=>{const v=await get(p);if(v.tree&&Array.isArray(v.tree))v.tree[0].mode='120000';return v}),/regular text/);
 await assert.rejects(readSource(repo,'app.mjs',async p=>{const v=await get(p);if(v.content)v.content=Buffer.from('x'.repeat(raw.length)).toString('base64');return v}),/digest mismatch/);
-const controls=[{},{},{}],status={},input={value:'app.mjs'};
-const panel={querySelectorAll:()=>controls,querySelector:q=>q==='input'?input:status};
+const controls=[{},{},{}],status={},input={value:'app.mjs'},commitInput={value:commit};
+const panel={querySelectorAll:()=>controls,querySelector:q=>q==='input'?input:q==='[aria-label="Historical commit SHA"]'?commitInput:status};
 const root={ownerDocument:{createElement:()=>panel},prepend:()=>{}};
 const land={repos:[repo,{private:true,full_name:'Aggredicus/Private',description:'DO_NOT_SHARE'}],selected:repo,artifact:null,scan:1};
 const state={providerKind:'browser',provider:{provenance:()=>({modelId:'fixture'})},messages:[{role:'user',content:'What repository goals do you propose?'}]};
@@ -30,7 +32,7 @@ const oldFetch=globalThis.fetch;
 try{
  globalThis.fetch=async(url,options)=>{
   assert.ok(url.startsWith('https://api.github.com/repos/Aggredicus/ConsciOS/git/'));
-  assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
+  assert.ok(!url.includes('/ref/heads/'));assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
   return new Response(JSON.stringify(await get(url.slice('https://api.github.com/'.length))));
  };
  await controls[2].onclick();
