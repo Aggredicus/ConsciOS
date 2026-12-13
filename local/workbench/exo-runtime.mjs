@@ -13,6 +13,6 @@ export async function connectExoProvider({endpoint,modelId=null}={}){
   const normalized=normalizeExoEndpoint(endpoint);
   const provider=createExoInferenceProvider({endpoint:normalized,modelId});
   const capabilities=await provider.connect();
-  if(modelId&&(capabilities.availableModels??capabilities.models).includes(modelId))provider.setModel(modelId);
+  if(modelId){if([...(capabilities.availableModels??capabilities.models),...capabilities.activeModels].includes(modelId))provider.setModel(modelId);else provider.modelId=null;}
   return {provider,capabilities,endpoint:normalized};
 }
