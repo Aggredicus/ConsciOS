@@ -192,3 +192,5 @@ assert.ok(exoLauncher.includes("process.platform==='darwin'?'mlx':'mlx-cpu'"),'l
 for(const forbidden of ['apiKey','API_KEY','githubToken','GITHUB_TOKEN'])assert.ok(!ui.includes(forbidden)&&!html.includes(forbidden)&&!landscapeUi.includes(forbidden),`compact UI unexpectedly references credential material: ${forbidden}`);
 
 console.log('Compact ConsciOS verification passed: Chat/Runtime/Landscape UX, lazy development topology, dedicated-worker browser inference, explicit exo inference, bounded local persistence, responsive mobile shell, and strict source-size budgets.');
+
+await import('./verify-isolated-host.mjs');

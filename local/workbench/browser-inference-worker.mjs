@@ -58,14 +58,14 @@ async function infer(requestId,input){
     const system=/Qwen3/i.test(manifest.model)?`${instruction} /no_think`:instruction;
     const messages=[{role:'system',content:system},...(input?.conversationMessages??[])],governor=leaseGovernor(input?.outputBudget),visible=visibleStream(chunk=>send('text',requestId,{chunk}),governor);
     const result=await host.generate({
-      messages,contextManifest:input?.contextManifest??[],maxNewTokens:input?.maxResponseUnits??4096,
-      onText:chunk=>visible.push(chunk),doSample:false,measureBoundary:false
+      messages,contextManifest:input?.contextManifest??[],maxNewTokens:manifest.experimentalMobile?Math.min(512,input?.maxResponseUnits??512):input?.maxResponseUnits??4096,
+      onText:chunk=>visible.push(chunk),doSample:false,measureBoundary:!!manifest.experimentalMobile
     });
     const cancelled=result.status==='cancelled',text=visible.finish(result.text);
     send('result',requestId,{result:{
       requestId:input?.requestId,provider:p,status:cancelled?'cancelled':'ok',
       content:cancelled?null:{text},causalSourceIds:[...(input?.causalSourceIds??[])],
-      timing:{elapsedMs:result.telemetry?.elapsedMs??0,ttftMs:result.telemetry?.ttftMs??null,streamed:Boolean(result.telemetry?.streamed),executionThread:'dedicated-worker',finishReason:result.telemetry?.finishReason??null,outputTokenCount:result.telemetry?.outputTokenCount??null,budget:governor.snapshot()},
+      timing:{elapsedMs:result.telemetry?.elapsedMs??0,ttftMs:result.telemetry?.ttftMs??null,streamed:Boolean(result.telemetry?.streamed),executionThread:'dedicated-worker',finishReason:result.telemetry?.finishReason??null,outputTokenCount:result.telemetry?.outputTokenCount??null,budget:governor.snapshot(),inferenceBoundary:result.telemetry?.inferenceBoundary??null},
       failure:cancelled?'cancelled by caller':null
     }});
   }finally{activeRequest=null}
