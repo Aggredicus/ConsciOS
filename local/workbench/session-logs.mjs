@@ -1,0 +1,32 @@
+// User-owned local diagnostic journal. No automatic network transmission.
+export const JOURNAL_KEY='conscios-diagnostics-v1';
+const clean=v=>String(v??'').slice(0,1000);
+export function createJournal(storage,now=()=>new Date().toISOString()){
+ let data={errors:[],pending:null,events:[]},persisted=true;
+ try{const raw=JSON.parse(storage.getItem(JOURNAL_KEY)||'null');if(raw&&Array.isArray(raw.errors)&&Array.isArray(raw.events))data={errors:raw.errors.slice(-100),pending:raw.pending||null,events:raw.events.slice(-100)}}catch{persisted=false}
+ const write=()=>{try{storage.setItem(JOURNAL_KEY,JSON.stringify(data));persisted=true}catch{persisted=false}};
+ const event=(kind,details={})=>{data.events.push({at:now(),kind,...details});data.events=data.events.slice(-100);write()};
+ const error=(kind,message,details={})=>{data.errors.push({at:now(),kind,message:clean(message),...details});data.errors=data.errors.slice(-100);write()};
+ const interrupted=data.pending;
+ if(interrupted){data.pending=null;error('interrupted-session','Previous request did not record completion before reload. Cause unknown.',{request:interrupted})}
+ return {interrupted,error,event,
+ begin(request){data.pending={at:now(),requestId:clean(request.requestId),model:clean(request.model),selectedBytes:request.selectedBytes};write()},
+ end(){data.pending=null;write()},
+ snapshot(){return JSON.parse(JSON.stringify({...data,persisted}))},
+ clearConversation(){data.pending=null;event('conversation-cleared')},
+ clearAll(){data={errors:[],events:[],pending:null};write()}
+ };
+}
+export function buildSessionExport(journal,messages,provenance,scope=globalThis){
+ return {format:'conscios-session-log/v1',exportedAt:new Date().toISOString(),privacy:'Contains private conversation text and diagnostic error messages. Review before sharing. No automatic upload.',retention:'Most recent 24 displayed messages and 100 diagnostic errors/events each; not a complete lifetime archive.',conversation:messages.slice(-24).map(({role,content,provider})=>({role,content,provider})),lastProvenance:provenance??null,diagnostics:journal.snapshot(),environment:{secureContext:!!scope.isSecureContext,crossOriginIsolated:!!scope.crossOriginIsolated,logicalCores:scope.navigator?.hardwareConcurrency??null,browserReportedMemoryGB:scope.navigator?.deviceMemory??null}};
+}
+export function mountSessionLogs({state,save,render,tone}){
+ const $=id=>document.getElementById(id),j=createJournal(localStorage),clear=$('clearChat');
+ const add=(label,handler)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=handler;clear.parentElement.after(b)};
+ add('Export conversation + error logs',()=>{const report=buildSessionExport(j,state.messages,state.lastProvenance);const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='conscios-session-log.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)});
+ add('Clear diagnostic logs',()=>{if(!state.busy&&confirm('Delete locally retained diagnostic errors and events?'))j.clearAll()});
+ clear.onclick=()=>{if(state.busy)return alert('Stop the active inference before clearing.');if(!confirm('Clear your locally retained conversation? Export conversation + error logs first if you want to preserve it. Diagnostic logs will be retained separately.'))return;state.messages=[];state.lastProvenance=null;$('provenance').textContent='None.';j.clearConversation();save();render()};
+ window.addEventListener('error',e=>j.error('browser-error',e.message||'Browser error'));
+ window.addEventListener('unhandledrejection',e=>j.error('unhandled-rejection',e.reason?.message||e.reason));
+ return j;
+}
