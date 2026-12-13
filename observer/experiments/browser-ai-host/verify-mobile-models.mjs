@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {browserModels,nativeModels} from '../../../local/workbench/model-catalog.mjs';
 import {COMPACT_MODELS,getCompactModel} from '../../../runtime/models/compact-models.mjs';
-import {fetchPublicRepositories} from '../../../local/workbench/landscape-ui.mjs';
+import {fetchPublicRepositories} from '../../../local/workbench/repository-pagination.mjs';
 const rows=Array.from({length:237},(_,i)=>({id:i+1,full_name:'Aggredicus/repo-'+(i+1)}));
 const pages=[];
 const fetchPage=async url=>{const p=Number(new URL(url).searchParams.get('page'));pages.push(p);return rows.slice((p-1)*100,p*100)};
@@ -14,11 +15,13 @@ await assert.rejects(fetchPublicRepositories('Aggredicus',{fetchPage:async url=>
 let current=true;
 await assert.rejects(fetchPublicRepositories('Aggredicus',{isCurrent:()=>current,fetchPage:async()=>{current=false;return rows.slice(0,100)}}),/superseded/);
 assert.equal(new Set(COMPACT_MODELS.map(m=>m.id)).size,COMPACT_MODELS.length);
-for(const id of ['qwen2.5-1.5b-instruct','qwen3-1.7b']){
+for(const id of ['qwen2.5-1.5b-instruct','qwen3-1.7b','qwen3-4b-instruct-2507']){
  const m=getCompactModel(id);assert.ok(m.experimentalMobile);assert.ok(m.approximatePrimaryWeightMB.webgpu>=1000);
  assert.match(m.revision,/^[a-f0-9]{40}$/);assert.equal(m.webgpuDtype,'q4f16');assert.equal(m.wasmDtype,'q4');
- assert.ok(readFileSync('local/workbench/app.mjs','utf8').includes(id));
+ assert.ok(browserModels.some(x=>x.id===id));
 }
+assert.deepEqual(nativeModels.map(x=>x.id),['gemma4-e2b','gemma4-e4b','qwen3.5-4b','qwen3.5-9b','gemma4-12b']);
+for(const m of nativeModels)assert.equal(getCompactModel(m.id),null);
 console.log('Mobile model manifest and pagination regression passed; fixture repository responses only; no model downloaded or executed.');
 
 await import('./verify-mobile-layout.mjs');
