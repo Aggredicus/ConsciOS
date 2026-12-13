@@ -26,7 +26,7 @@ function hasCommand(command){const result=spawnSync(command,['--version'],{stdio
 function hasRustNightly(){if(!hasCommand('rustup'))return false;return spawnSync('rustup',['run','nightly','rustc','--version'],{stdio:'ignore',shell:false}).status===0}
 function run(command,commandArgs,cwd){console.log(`\n> ${command} ${commandArgs.join(' ')}`);const result=spawnSync(command,commandArgs,{cwd,stdio:'inherit',shell:false});if(result.status!==0)fail(`${command} exited with status ${result.status}`)}
 function firstLanIPv4(){for(const entries of Object.values(os.networkInterfaces()))for(const item of entries||[])if(item.family==='IPv4'&&!item.internal&&/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(item.address))return item.address;return null}
-function mime(file){const ext=path.extname(file).toLowerCase();return ({'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.ico':'image/x-icon','.txt':'text/plain; charset=utf-8','.md':'text/markdown; charset=utf-8','.wasm':'application/wasm'}[ext]||'application/octet-stream')}
+function mime(file){const ext=path.extname(file).toLowerCase();return ({'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.webmanifest':'application/manifest+json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.ico':'image/x-icon','.txt':'text/plain; charset=utf-8','.md':'text/markdown; charset=utf-8','.wasm':'application/wasm'}[ext]||'application/octet-stream')}
 
 if(!Number.isInteger(webPort)||webPort<1||webPort>65535)fail('--port must be an integer from 1 to 65535');
 if(!connectOnly){
@@ -96,7 +96,7 @@ server.listen(webPort,bindHost,()=>{
   console.log('\nConsciOS local web server is ready.');
   console.log(`Desktop: ${localUrl}`);
   if(lan){
-    if(lanIp){const endpoint=`http://${lanIp}:52415`;const url=`http://${lanIp}:${webPort}/local/workbench/?provider=exo&endpoint=${encodeURIComponent(endpoint)}`;console.log(`Phone/LAN: ${url}`)}
+    if(lanIp){const endpoint=`http://${lanIp}:52415`;const url=`http://${lanIp}:${webPort}/local/workbench/?provider=exo&endpoint=${encodeURIComponent(endpoint)}`;console.log(`Phone/LAN: ${url}`);if(args.has('--qr')){const qr=spawnSync('qrencode',['-t','ANSIUTF8',url],{stdio:'inherit',shell:false});if(qr.status!==0)console.log('Optional QR unavailable; copy the printed Phone/LAN URL.')}}
     else console.log('Phone/LAN: no private IPv4 address was detected; use the computer\'s LAN IP manually.');
     console.log('LAN mode exposes the ConsciOS static server and exo API to devices on your local network. Do not expose these ports directly to the public internet.');
   }

@@ -74,7 +74,16 @@ export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX
     const spec=match[1];if(!localSpec(spec))continue;
     const rel=normalized(path.posix.join(path.posix.dirname(ENTRY),spec));initialFiles.add(rel);
     if(/\.m?js$/.test(rel)){entryModules.push(rel);await visitModule(rel,outRoot,seen)}
-    else await ensureCopy(rel,outRoot);
+    else {
+      await ensureCopy(rel,outRoot);
+      if(rel.endsWith('.webmanifest')){
+        const manifest=JSON.parse(await readFile(path.join(root,rel),'utf8'));
+        for(const icon of manifest.icons??[]){
+          if(!/^\.\/icon-(192|512)\.svg$/.test(icon.src))throw Error('Unexpected manifest asset');
+          await ensureCopy(normalized(path.posix.join(path.posix.dirname(rel),icon.src)),outRoot);
+        }
+      }
+    }
   }
   for(const rel of entryModules)await visitEager(rel,initialFiles);
   await writeFile(path.join(outRoot,'index.html'),redirectHtml(),'utf8');
