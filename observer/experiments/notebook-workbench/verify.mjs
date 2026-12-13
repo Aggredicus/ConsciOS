@@ -194,6 +194,8 @@ for(const forbidden of ['apiKey','API_KEY','githubToken','GITHUB_TOKEN'])assert.
 
 console.log('Compact ConsciOS verification passed: Chat/Runtime/Landscape UX, lazy development topology, dedicated-worker browser inference, explicit exo inference, bounded local persistence, responsive mobile shell, and strict source-size budgets.');
 
+await import('./verify-self-evidence.mjs');
+await import('./verify-development-evidence.mjs');
 await import('./verify-quality-policy.mjs');
 await import('./verify-isolated-host.mjs');
 

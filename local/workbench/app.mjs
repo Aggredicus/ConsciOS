@@ -11,12 +11,12 @@ browserProvider:null,exoProvider:null,exoUI:null
 function loadSaved(){try{return JSON.parse(localStorage.getItem(STORE)||'{}')}catch{return {}}}
 function save(){
 try{localStorage.setItem(STORE,JSON.stringify({
-  messages:state.messages.slice(-24),
-  preferredProvider:state.providerKind??saved.preferredProvider??'auto',
-  browserModel:$('browserModel')?.value||saved.browserModel||models[0]?.id,
-  exoEndpoint:$('exoEndpoint')?.value||saved.exoEndpoint||null,
-  exoModel:$('exoModel')?.value||saved.exoModel||null,
-  lastProvenance:state.lastProvenance
+messages:state.messages.slice(-24),
+preferredProvider:state.providerKind??saved.preferredProvider??'auto',
+browserModel:$('browserModel')?.value||saved.browserModel||models[0]?.id,
+exoEndpoint:$('exoEndpoint')?.value||saved.exoEndpoint||null,
+exoModel:$('exoModel')?.value||saved.exoModel||null,
+lastProvenance:state.lastProvenance
 }))}catch{}
 }
 const safeId=()=>crypto.randomUUID?.()??`${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -41,15 +41,15 @@ if(name==='landscape')ensureLandscape();
 function renderMessages(){
 const root=$('messages');root.innerHTML='';
 if(!state.messages.length){
-  const empty=document.createElement('div');empty.className='empty';empty.id='emptyState';
-  empty.innerHTML='<h1>One conversation. One runtime.</h1><p>Run here or connect exo.</p>';
-  root.append(empty);return;
+const empty=document.createElement('div');empty.className='empty';empty.id='emptyState';
+empty.innerHTML='<h1>One conversation. One runtime.</h1><p>Run here or connect exo.</p>';
+root.append(empty);return;
 }
 for(const message of state.messages){
-  const row=document.createElement('article');row.className=`msg ${message.role}`;
-  const bubble=document.createElement('div');bubble.className='bubble';bubble.textContent=message.content;
-  const meta=document.createElement('div');meta.className='meta';meta.textContent=message.role==='user'?'You':message.provider||'ConsciOS';
-  row.append(bubble,meta);root.append(row);
+const row=document.createElement('article');row.className=`msg ${message.role}`;
+const bubble=document.createElement('div');bubble.className='bubble';bubble.textContent=message.content;
+const meta=document.createElement('div');meta.className='meta';meta.textContent=message.role==='user'?'You':message.provider||'ConsciOS';
+row.append(bubble,meta);root.append(row);
 }
 requestAnimationFrame(()=>root.scrollTop=root.scrollHeight);
 }
@@ -83,33 +83,34 @@ async function sendMessage(text,{retry=false}={}){
 if(state.busy||state.provider?.busy)return;
 const prompt=String(text??'').trim();if(!prompt)return;
 if(!state.provider){
-  tab('runtime');
-  tone($('runtimeStatus'),state.providerKind==='exo'?'Connect exo.':'Load a model first.','warn');
-  return;
+tab('runtime');
+tone($('runtimeStatus'),state.providerKind==='exo'?'Connect exo.':'Load a model first.','warn');
+return;
 }
 if(!retry)pushMessage({role:'user',content:prompt});else if(state.messages.at(-1)?.role!=='user'||state.messages.at(-1)?.content!==prompt)return;
 state.lastProvenance=null;$('provenance').textContent='Running…';save();renderMessages();$('prompt').value='';resizePrompt();setBusy(true);
 const live=streamBubble();setHeader('responding…','warn');
 try{
-  const loaded=state.provider?.provenance?.().modelId,selected=models.find(m=>m.id===state.loadedModelId),prefs=readLimits();const request=makeInput(state,limitsFor(prefs,{large:state.providerKind==='browser'&&!!selected?.large,exo:state.providerKind==='exo',smallQwen:state.providerKind==='browser'&&state.loadedModelId==='qwen3-0.6b'}),safeId);journal?.begin({...request.context,requestId:request.input.requestId,model:loaded||providerLabel()});
-  const result=await state.provider.infer(request.input,{onText:chunk=>live.push(String(chunk??''))});live.remove();
-  if(result.status==='cancelled'){
-    pushMessage({role:'assistant',content:'Stopped.',provider:'system'});
-    state.lastProvenance={provider:result.provider,timing:result.timing,requestId:result.requestId,status:'cancelled',context:request.context};
-    $('provenance').textContent=JSON.stringify(state.lastProvenance,null,2);save();renderMessages();setHeader(providerLabel(),'ok');return;
-  }
-  if(result.status!=='ok')throw new Error(result.failure||`Inference ${result.status}`);
-  const content=String(result.content?.text??result.content?.result??'').trim();
-  if(!content)throw new Error('Empty response.');
-  const p=result.provider??state.provider.provenance?.()??{};const cb=result.timing?.inferenceBoundary?.contextBudget;if(cb?.omittedMessages)journal?.event('context-compacted',cb);
-  pushMessage({role:'assistant',content,provider:p.modelId||p.kind||'ConsciOS'});
-  state.lastProvenance={provider:p,timing:result.timing,requestId:result.requestId,causalSourceIds:result.causalSourceIds,context:request.context};
-  $('provenance').textContent=JSON.stringify(state.lastProvenance,null,2);
-  setHeader(`${providerLabel()}${latencyLabel(result.timing)?` · ${latencyLabel(result.timing)}`:''}`,'ok');save();renderMessages();
+const loaded=state.provider?.provenance?.().modelId,selected=models.find(m=>m.id===state.loadedModelId),prefs=readLimits();const request=makeInput(state,limitsFor(prefs,{large:state.providerKind==='browser'&&!!selected?.large,exo:state.providerKind==='exo',smallQwen:state.providerKind==='browser'&&state.loadedModelId==='qwen3-0.6b'}),safeId);journal?.begin({...request.context,requestId:request.input.requestId,model:loaded||providerLabel()});
+const result=await state.provider.infer(request.input,{onText:chunk=>live.push(String(chunk??''))});live.remove();
+if(request.input.optionalReference)request.context.referenceDelivery=result.timing?.inferenceBoundary?.contextBudget?.optionalEvidence??'unknown';
+if(result.status==='cancelled'){
+pushMessage({role:'assistant',content:'Stopped.',provider:'system'});
+state.lastProvenance={provider:result.provider,timing:result.timing,requestId:result.requestId,status:'cancelled',context:request.context};
+$('provenance').textContent=JSON.stringify(state.lastProvenance,null,2);save();renderMessages();setHeader(providerLabel(),'ok');return;
+}
+if(result.status!=='ok')throw new Error(result.failure||`Inference ${result.status}`);
+const content=String(result.content?.text??result.content?.result??'').trim();
+if(!content)throw new Error('Empty response.');
+const p=result.provider??state.provider.provenance?.()??{};const cb=result.timing?.inferenceBoundary?.contextBudget;if(cb?.omittedMessages)journal?.event('context-compacted',cb);
+pushMessage({role:'assistant',content,provider:p.modelId||p.kind||'ConsciOS'});
+state.lastProvenance={provider:p,timing:result.timing,requestId:result.requestId,causalSourceIds:result.causalSourceIds,context:request.context};
+$('provenance').textContent=JSON.stringify(state.lastProvenance,null,2);
+setHeader(`${providerLabel()}${latencyLabel(result.timing)?` · ${latencyLabel(result.timing)}`:''}`,'ok');save();renderMessages();
 }catch(error){
-  live.remove();journal?.error('inference',error?.message||error);$('provenance').textContent='Request failed; see session diagnostics.';save();alert(`Runtime error: ${error?.message||error}`);
-  if(state.providerKind==='browser'&&!String(error?.message).includes('CONSCIOS_CONTEXT_LIMIT')){const failed=state.browserProvider;state.browserProvider=state.provider=null;await Promise.resolve(failed?.dispose?.()).catch(e=>journal?.error('inference',e?.message||e));}
-  setHeader('error','bad');renderMessages();
+live.remove();journal?.error('inference',error?.message||error);$('provenance').textContent='Request failed; see session diagnostics.';save();alert(`Runtime error: ${error?.message||error}`);
+if(state.providerKind==='browser'&&!String(error?.message).includes('CONSCIOS_CONTEXT_LIMIT')){const failed=state.browserProvider;state.browserProvider=state.provider=null;await Promise.resolve(failed?.dispose?.()).catch(e=>journal?.error('inference',e?.message||e));}
+setHeader('error','bad');renderMessages();
 }finally{journal?.end();setBusy(false);$('prompt').focus()}
 }
 const browserRuntime=()=>import('./browser-runtime.mjs');
@@ -122,20 +123,20 @@ if(!isBrowserModel())return;
 if(models.find(m=>m.id===modelId)?.large&&!$('largeModelConsent').checked){tone($('browserStatus'),'Acknowledge the experimental download and memory requirements first.','warn');return;}
 $('loadBrowser').disabled=true;$('browserModel').disabled=true;$('chooseBrowser').disabled=true;$('chooseExo').disabled=true;$('connectExo').disabled=true;$('browserProgress').hidden=false;tone($('browserStatus'),'Starting…','warn');
 try{
-  const prior=state.browserProvider;if(state.providerKind==='browser')state.provider=null;state.browserProvider=null;await prior?.dispose?.();
-  const runtime=await browserRuntime();
-  const loaded=await runtime.loadBrowserProvider({
-    modelId,ggufContext:limitsFor(readLimits()).ggufContext,
-    onProgress:event=>{
-      const pct=progressValue(event);if(pct!==null)$('browserProgress').value=pct;
-      const file=event?.file||event?.name||event?.status||'model';
-      tone($('browserStatus'),`Loading ${file}${pct!==null?` · ${Math.round(pct)}%`:''}`,'warn');
-    }
-  });
-  $('browserBackend').textContent=loaded.execution.reason;
-  state.loadedModelId=modelId;state.browserProvider=loaded.provider;state.provider=loaded.provider;state.providerKind='browser';
-  tone($('browserStatus'),`${loaded.manifest.label} ready on ${loaded.execution.device} · local runtime.`,'ok');
-  tone($('runtimeStatus'),'Worker ready.','ok');setHeader(providerLabel(),'ok');save();
+const prior=state.browserProvider;if(state.providerKind==='browser')state.provider=null;state.browserProvider=null;await prior?.dispose?.();
+const runtime=await browserRuntime();
+const loaded=await runtime.loadBrowserProvider({
+modelId,ggufContext:limitsFor(readLimits()).ggufContext,
+onProgress:event=>{
+const pct=progressValue(event);if(pct!==null)$('browserProgress').value=pct;
+const file=event?.file||event?.name||event?.status||'model';
+tone($('browserStatus'),`Loading ${file}${pct!==null?` · ${Math.round(pct)}%`:''}`,'warn');
+}
+});
+$('browserBackend').textContent=loaded.execution.reason;
+state.loadedModelId=modelId;state.browserProvider=loaded.provider;state.provider=loaded.provider;state.providerKind='browser';
+tone($('browserStatus'),`${loaded.manifest.label} ready on ${loaded.execution.device} · local runtime.`,'ok');
+tone($('runtimeStatus'),'Worker ready.','ok');setHeader(providerLabel(),'ok');save();
 }finally{$('loadBrowser').disabled=false;$('browserModel').disabled=false;$('chooseBrowser').disabled=false;$('chooseExo').disabled=false;$('connectExo').disabled=false}
 }
 function defaultExoEndpoint(){
@@ -154,15 +155,15 @@ if(state.busy||state.exoProvider?.busy)return;
 const modelId=state.exoProvider?.modelId||$('exoModel').value||saved.exoModel;
 disconnectExo();chooseProvider('exo');setBusy(true);
 try{
-  const runtime=await exoRuntime(),endpoint=runtime.normalizeExoEndpoint($('exoEndpoint').value);$('exoEndpoint').value=endpoint;$('openExo').href=endpoint;
-  if(runtime.isMixedExoContent(endpoint))throw Error('HTTPS cannot call local exo. Use the LAN launcher.');
-  if(!quiet)tone($('exoStatus'),'Connecting…','warn');
-  const {provider,capabilities}=await runtime.connectExoProvider({endpoint,modelId});
-  state.exoProvider=provider;
-  state.exoUI=runtime.mountExoLibrary({provider,capabilities,onSelect:id=>{if(state.exoProvider!==provider||state.providerKind!=='exo')return;state.provider=id?provider:null;setHeader(providerLabel(),id?'ok':'warn');save()}});
-  state.provider=provider.modelId?provider:null;
-  tone($('runtimeStatus'),'exo connected.','ok');setHeader(providerLabel(),state.provider?'ok':'warn');
-  save();return capabilities;
+const runtime=await exoRuntime(),endpoint=runtime.normalizeExoEndpoint($('exoEndpoint').value);$('exoEndpoint').value=endpoint;$('openExo').href=endpoint;
+if(runtime.isMixedExoContent(endpoint))throw Error('HTTPS cannot call local exo. Use the LAN launcher.');
+if(!quiet)tone($('exoStatus'),'Connecting…','warn');
+const {provider,capabilities}=await runtime.connectExoProvider({endpoint,modelId});
+state.exoProvider=provider;
+state.exoUI=runtime.mountExoLibrary({provider,capabilities,onSelect:id=>{if(state.exoProvider!==provider||state.providerKind!=='exo')return;state.provider=id?provider:null;setHeader(providerLabel(),id?'ok':'warn');save()}});
+state.provider=provider.modelId?provider:null;
+tone($('runtimeStatus'),'exo connected.','ok');setHeader(providerLabel(),state.provider?'ok':'warn');
+save();return capabilities;
 }catch(e){disconnectExo();throw e}finally{setBusy(false)}
 }
 function resizePrompt(){
@@ -181,13 +182,13 @@ const settings=await import('./resource-settings.mjs');limitsFor=settings.effect
 journal=(await import('./session-logs.mjs')).mountSessionLogs({state,save,render:renderMessages,tone,setBusy,readLimits,retry:()=>{const m=state.messages.at(-1);if(m?.role==='user')sendMessage(m.content,{retry:true})}});
 performance.mark('conscios-catalog-ready');
 if(requested==='exo'){
-  chooseProvider('exo');
-  try{await connectExo({quiet:true})}catch(error){tone($('exoStatus'),String(error?.message||error),'warn');tone($('runtimeStatus'),'exo unavailable · no fallback.','warn')}
-  return;
+chooseProvider('exo');
+try{await connectExo({quiet:true})}catch(error){tone($('exoStatus'),String(error?.message||error),'warn');tone($('runtimeStatus'),'exo unavailable · no fallback.','warn')}
+return;
 }
 if(requested==='auto'&&location.protocol==='http:'){
-  chooseProvider('exo');
-  try{await connectExo({quiet:true});return}catch(error){tone($('exoStatus'),String(error?.message||error),'warn')}
+chooseProvider('exo');
+try{await connectExo({quiet:true});return}catch(error){tone($('exoStatus'),String(error?.message||error),'warn')}
 }
 chooseProvider('browser');
 tone($('runtimeStatus'),journal.interrupted?'Previous request interrupted. History retained; reload model.':'Load a model.','warn');
@@ -195,9 +196,9 @@ tone($('runtimeStatus'),journal.interrupted?'Previous request interrupted. Histo
 document.querySelectorAll('.tab').forEach(button=>{
 button.addEventListener('click',()=>tab(button.dataset.tab));
 button.addEventListener('keydown',event=>{
-  if(!['ArrowLeft','ArrowRight'].includes(event.key))return;
-  const tabs=[...document.querySelectorAll('.tab')],index=tabs.indexOf(button),delta=event.key==='ArrowRight'?1:-1,next=tabs[(index+delta+tabs.length)%tabs.length];
-  event.preventDefault();next.focus();tab(next.dataset.tab);
+if(!['ArrowLeft','ArrowRight'].includes(event.key))return;
+const tabs=[...document.querySelectorAll('.tab')],index=tabs.indexOf(button),delta=event.key==='ArrowRight'?1:-1,next=tabs[(index+delta+tabs.length)%tabs.length];
+event.preventDefault();next.focus();tab(next.dataset.tab);
 });
 });
 $('chooseBrowser').addEventListener('click',()=>chooseProvider('browser',state.browserProvider));
