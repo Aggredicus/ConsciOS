@@ -14,7 +14,7 @@ export function buildPreview(){
       const dep=path.posix.normalize(path.posix.join(path.posix.dirname(file),spec));
       visit(dep);
       return 'const {'+bindings+'}=load('+JSON.stringify(dep)+');';
-    }).replace(/^export\s+(const|function|let|class)\s+(\w+)/gm,(_,kind,name)=>{names.push(name);return kind+' '+name});
+    }).replace(/^export\s+(const|async function|function|let|class)\s+(\w+)/gm,(_,kind,name)=>{names.push(name);return kind+' '+name});
     if(/^\s*(import|export)\b/m.test(source)||/<\/script/i.test(source))throw new Error('Unsupported syntax in '+file);
     modules.set(file,'function(){\n'+source+'\nreturn {'+names.join(',')+'};\n}');
   }
