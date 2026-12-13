@@ -194,9 +194,6 @@ for(const forbidden of ['apiKey','API_KEY','githubToken','GITHUB_TOKEN'])assert.
 
 console.log('Compact ConsciOS verification passed: Chat/Runtime/Landscape UX, lazy development topology, dedicated-worker browser inference, explicit exo inference, bounded local persistence, responsive mobile shell, and strict source-size budgets.');
 
-await import('./verify-isolated-host.mjs');
-
-await import('./verify-device-launch.mjs');
 
 const {selectLandscapeEvidence,evidenceForChat,readPublicFile,mountChatContext}=await import('../../../local/workbench/landscape-context.mjs');
 const {conversationInput}=await import('../../../local/workbench/conversation-input.mjs');
@@ -228,3 +225,7 @@ buttons[0].onclick();assert.equal(evidenceForChat(app,'Music',2500).length,2);
 current=imported;assert.equal(evidenceForChat(app,'Harmony',2500).length,1,'new import must not inherit public approval');
 buttons[1].onclick();assert.equal(evidenceForChat(app,'Music',2500).length,1);
 console.log('Landscape chat evidence fixtures passed; no real model inference or GitHub network reads.');
+
+await import('./verify-isolated-host.mjs');
+
+await import('./verify-device-launch.mjs');
