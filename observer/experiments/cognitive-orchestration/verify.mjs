@@ -116,3 +116,5 @@ console.log('Cognitive orchestration: bounded feedback, mandatory ownership, dir
 await import('./local-batch.mjs');
 
 await import('./mcp-readiness.mjs');
+
+await import('./studio.mjs');
