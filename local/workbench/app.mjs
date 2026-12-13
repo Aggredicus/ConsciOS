@@ -125,7 +125,7 @@ async function loadBrowser(){
     const prior=state.browserProvider;if(state.providerKind==='browser')state.provider=null;state.browserProvider=null;await prior?.dispose?.();
     const runtime=await browserRuntime();
     const loaded=await runtime.loadBrowserProvider({
-      modelId,ggufContext:limitsFor(readLimits()).ggufContext,
+      modelId,cacheOnly:!!$('modelCacheOnly')?.checked,ggufContext:limitsFor(readLimits()).ggufContext,
       onProgress:event=>{
         const pct=progressValue(event);if(pct!==null)$('browserProgress').value=pct;
         const file=event?.file||event?.name||event?.status||'model';
@@ -134,7 +134,7 @@ async function loadBrowser(){
     });
     $('browserBackend').textContent=loaded.execution.reason;
     state.loadedModelId=modelId;state.browserProvider=loaded.provider;state.provider=loaded.provider;state.providerKind='browser';
-    tone($('browserStatus'),`${loaded.manifest.label} ready on ${loaded.execution.device} · local runtime.`,'ok');
+    tone($('browserStatus'),`${loaded.manifest.label} ready on ${loaded.execution.device} · ${['cached-model','cache-only'].includes(loaded.provider.provenance().weightSource)?'cached weights':'local runtime'}.`,'ok');
     tone($('runtimeStatus'),'Worker ready.','ok');setHeader(providerLabel(),'ok');save();
   }finally{$('loadBrowser').disabled=false;$('browserModel').disabled=false;$('chooseBrowser').disabled=false;$('chooseExo').disabled=false;$('connectExo').disabled=false}
 }
@@ -171,6 +171,7 @@ async function init(){
   const requested=params.get('provider')||saved.preferredProvider||'auto';
   const settings=await import('./resource-settings.mjs');limitsFor=settings.effectiveSettings;readLimits=settings.mountResourceSettings($('clearChat').parentElement,localStorage,state);makeInput=(await import('./conversation-input.mjs')).conversationInput;
   journal=(await import('./session-logs.mjs')).mountSessionLogs({state,save,render:renderMessages,tone,retry:()=>{const m=state.messages.at(-1);if(m?.role==='user')sendMessage(m.content,{retry:true})}});
+  (await import('./model-cache.mjs')).mountModelCache({state,lock:setBusy,onUnloaded:()=>{tone($('browserStatus'),'Unloaded.','warn');if(state.providerKind==='browser')setHeader('browser','warn')},log:(k,e)=>journal?.error(k,e)});
   performance.mark('conscios-catalog-ready');
   if(requested==='exo'){
     chooseProvider('exo');

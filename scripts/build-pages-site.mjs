@@ -89,9 +89,12 @@ export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX
     const version='0.25.12';
     if(process.platform==='win32')throw Error('Oversize Pages optimization requires a Linux/macOS Node+npm build host (Windows: use WSL).');
     execFileSync('npm',['exec','--yes','--package=esbuild@'+version,'--','esbuild',...modules,
-      '--format=esm','--target=es2022','--minify','--keep-names','--legal-comments=inline',
+      '--format=esm','--target=es2022','--minify','--legal-comments=inline',
       '--charset=utf8','--out-extension:.js=.mjs','--outbase='+root,'--outdir='+outRoot,'--log-level=warning'],
       {cwd:root,stdio:'inherit',timeout:120000});
+    // CSS has no external dependencies in this compact shell. Minify only the emitted copy.
+    const css=path.join(outRoot,'local/workbench/app.css');
+    execFileSync('npm',['exec','--yes','--package=esbuild@'+version,'--','esbuild',css,'--minify','--legal-comments=inline','--outfile='+css,'--allow-overwrite','--log-level=warning'],{cwd:root,stdio:'inherit',timeout:120000});
     optimized=true;
   }
   const totalBytes=await dirSize(outRoot);
