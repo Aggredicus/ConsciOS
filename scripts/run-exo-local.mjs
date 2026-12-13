@@ -12,6 +12,7 @@ const root=path.resolve(here,'..');
 const args=new Set(process.argv.slice(2));
 const valueArg=name=>process.argv.slice(2).find(x=>x.startsWith(`${name}=`))?.slice(name.length+1);
 const lan=args.has('--lan');
+const connectOnly=args.has('--connect-only');
 const forceSetup=args.has('--setup');
 const skipSetup=args.has('--no-setup');
 const openBrowser=args.has('--open');
@@ -28,6 +29,7 @@ function firstLanIPv4(){for(const entries of Object.values(os.networkInterfaces(
 function mime(file){const ext=path.extname(file).toLowerCase();return ({'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.ico':'image/x-icon','.txt':'text/plain; charset=utf-8','.md':'text/markdown; charset=utf-8','.wasm':'application/wasm'}[ext]||'application/octet-stream')}
 
 if(!Number.isInteger(webPort)||webPort<1||webPort>65535)fail('--port must be an integer from 1 to 65535');
+if(!connectOnly){
 if(process.platform==='win32')fail('Upstream exo does not document native Windows support. Run this command inside WSL2/Linux, or run exo on a supported macOS/Linux machine.');
 for(const command of ['git','node'])if(!hasCommand(command))fail(`${command} is required but was not found on PATH.`);
 if(!hasCommand('uv'))fail('uv is required. Install it from https://docs.astral.sh/uv/ and rerun this command.');
@@ -35,9 +37,6 @@ if(!hasCommand('npm'))fail('npm is required to build the native exo dashboard. I
 if(!hasCommand('cargo')||!hasCommand('rustup'))fail('Rust + rustup are required by exo. Install rustup from https://rustup.rs/ and rerun this command.');
 if(!hasRustNightly())fail('exo requires the Rust nightly toolchain. Run: rustup toolchain install nightly');
 if(process.platform==='darwin'&&!hasCommand('xcrun'))fail('macOS exo requires Xcode/Command Line Tools. Install Xcode, then rerun this command.');
-
-const siteReport=await buildPagesSite({output:path.relative(root,siteRoot),maxBytes:120000});
-console.log(`Prepared compact ConsciOS site: ${siteReport.totalBytes} bytes across ${siteReport.fileCount} files.`);
 
 if(!fs.existsSync(exoDir)){
   fs.mkdirSync(path.dirname(exoDir),{recursive:true});
@@ -62,8 +61,20 @@ if(!skipSetup&&(forceSetup||!fs.existsSync(venvDir))){
   if(process.platform==='darwin'&&!hasCommand('macmon'))console.log('\nNote: upstream exo recommends its pinned macmon build for Apple-Silicon hardware monitoring. Inference can be attempted without launcher-managed macmon installation.');
 }
 
+}
+
 const bindHost=lan?'0.0.0.0':'127.0.0.1';
 const lanIp=lan?firstLanIPv4():null;
+if(connectOnly){
+  try{const endpoint=lan&&lanIp?`http://${lanIp}:52415`:'http://127.0.0.1:52415';
+    const res=await fetch(endpoint+'/state',{signal:AbortSignal.timeout(5000),redirect:'error'});if(!res.ok)throw Error('HTTP '+res.status);const state=await res.json();if(!state||typeof state!=='object'||Array.isArray(state)||!('instances' in state))throw Error('Not a recognized exo state response');
+    console.log('Existing exo runtime detected. No installation, launch, update or model download requested.');
+  }catch(error){fail('Existing exo is not reachable: '+error.message+'. Start exo first; for LAN access verify its bind address and firewall.');}
+}
+const siteReport=await buildPagesSite({output:path.relative(root,siteRoot),maxBytes:120000});
+console.log(`Prepared compact ConsciOS site: ${siteReport.totalBytes} bytes across ${siteReport.fileCount} files.`);
+
+
 const server=http.createServer((req,res)=>{
   try{
     const url=new URL(req.url||'/',`http://${req.headers.host||'localhost'}`);
@@ -92,9 +103,12 @@ server.listen(webPort,bindHost,()=>{
   if(openBrowser){const target=localUrl;try{if(process.platform==='darwin')spawn('open',[target],{detached:true,stdio:'ignore'}).unref();else spawn('xdg-open',[target],{detached:true,stdio:'ignore'}).unref()}catch{}}
 });
 
+let exo=null;
+if(!connectOnly){
 console.log(`\nStarting exo from ${exoDir} …`);
-const exo=spawn('uv',['run','exo'],{cwd:exoDir,stdio:'inherit',shell:false,env:{...process.env}});
+exo=spawn('uv',['run','exo'],{cwd:exoDir,stdio:'inherit',shell:false,env:{...process.env}});
 exo.on('error',error=>{console.error(`exo failed to start: ${error.message}`);server.close();process.exitCode=1});
 exo.on('exit',code=>{console.log(`\nexo exited with status ${code??'unknown'}.`);server.close(()=>process.exit(code??0))});
-function shutdown(){console.log('\nStopping ConsciOS + exo…');server.close();if(!exo.killed)exo.kill('SIGTERM');setTimeout(()=>process.exit(0),1000).unref()}
+}
+function shutdown(){console.log('\nStopping ConsciOS + exo…');server.close();if(exo&&!exo.killed)exo.kill('SIGTERM');setTimeout(()=>process.exit(0),1000).unref()}
 process.on('SIGINT',shutdown);process.on('SIGTERM',shutdown);
