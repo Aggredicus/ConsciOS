@@ -197,3 +197,34 @@ console.log('Compact ConsciOS verification passed: Chat/Runtime/Landscape UX, la
 await import('./verify-isolated-host.mjs');
 
 await import('./verify-device-launch.mjs');
+
+const {selectLandscapeEvidence,evidenceForChat,readPublicFile,mountChatContext}=await import('../../../local/workbench/landscape-context.mjs');
+const {conversationInput}=await import('../../../local/workbench/conversation-input.mjs');
+const publicRepo={full_name:'Aggredicus/ConsciOS',name:'ConsciOS',private:false,default_branch:'main',role:'self'};
+const musicRepo={full_name:'Aggredicus/Music',name:'Music',private:false,description:'harmonic synthesizer'};
+const land={repos:[publicRepo,musicRepo,{full_name:'private/secret',private:true}],artifact:null,selected:publicRepo};
+const view=selectLandscapeEvidence(land,'harmonic synthesizer');
+assert.equal(view.repositoryCount,2);assert.ok(view.selectedRepositories.some(r=>r.name===musicRepo.full_name));assert.ok(!JSON.stringify(view).includes('private/secret'));
+const app={providerKind:'browser',provider:{provenance:()=>({modelId:'fixture-model'})},messages:[{role:'user',content:'Which tabs exist?'}]};
+assert.ok(evidenceForChat(app,'tabs',1500)[0].content.tabs.includes('Landscape'));
+assert.deepEqual(evidenceForChat(app,'tabs',20),[]);
+const req=conversationInput(app,{historyPairs:2,contextBytes:1800,outputTokens:128,inputTokens:1024},()=> 'fixture');
+assert.ok(req.input.contextManifest.some(x=>x.artifactId==='conscios-app-observation'));assert.ok(req.context.selectedBytes<=1800);
+const imported={...land,artifact:{landscapeHash:'fixture',nodes:[{id:'a',label:'Harmony',type:'Symbol'},{id:'b',label:'Oscillator',type:'Module'}],edges:[{source:'a',target:'b',type:'USES',confidence:0.9}]}};
+assert.equal(selectLandscapeEvidence(imported,'Harmony'),null);
+const graph=selectLandscapeEvidence(imported,'Harmony',{allowImport:true});
+assert.ok(graph.nodes.some(n=>n.id==='b'));assert.equal(graph.edges[0].type,'USES');
+const requests=[],commit='a'.repeat(40);
+const file=await readPublicFile(publicRepo,'README.md',async path=>{requests.push(path);return requests.length===1?{object:{type:'commit',sha:commit}}:{path:'README.md',type:'file',encoding:'base64',size:5,content:'aGVsbG8='}});
+assert.equal(file.text,'hello');assert.equal(file.commit,commit);assert.ok(requests[1].endsWith('?ref='+commit));
+await assert.rejects(()=>readPublicFile({...publicRepo,private:true},'README.md',()=>{throw Error('unexpected request')}),/public/);
+await assert.rejects(()=>readPublicFile(publicRepo,'../README.md',()=>{throw Error('unexpected request')}),/Invalid/);
+const buttons=[{},{},{}],status={},pathInput={value:'README.md'};
+const panel={querySelectorAll:()=>buttons,querySelector:s=>s==='input'?pathInput:status};
+let current=land;
+mountChatContext({ownerDocument:{createElement:()=>panel},prepend(){}},()=>current);
+assert.equal(evidenceForChat(app,'Music',2500).length,1);
+buttons[0].onclick();assert.equal(evidenceForChat(app,'Music',2500).length,2);
+current=imported;assert.equal(evidenceForChat(app,'Harmony',2500).length,1,'new import must not inherit public approval');
+buttons[1].onclick();assert.equal(evidenceForChat(app,'Music',2500).length,1);
+console.log('Landscape chat evidence fixtures passed; no real model inference or GitHub network reads.');
