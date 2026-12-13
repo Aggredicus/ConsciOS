@@ -178,7 +178,7 @@ $('browserBackend').textContent='Auto · WebGPU / WASM';
 const params=new URLSearchParams(location.search);
 const requested=params.get('provider')||saved.preferredProvider||'auto';
 const settings=await import('./resource-settings.mjs');limitsFor=settings.effectiveSettings;readLimits=settings.mountResourceSettings($('clearChat').parentElement,localStorage,state);makeInput=(await import('./conversation-input.mjs')).conversationInput;
-journal=(await import('./session-logs.mjs')).mountSessionLogs({state,save,render:renderMessages,tone,retry:()=>{const m=state.messages.at(-1);if(m?.role==='user')sendMessage(m.content,{retry:true})}});
+journal=(await import('./session-logs.mjs')).mountSessionLogs({state,save,render:renderMessages,tone,setBusy,readLimits,retry:()=>{const m=state.messages.at(-1);if(m?.role==='user')sendMessage(m.content,{retry:true})}});
 performance.mark('conscios-catalog-ready');
 if(requested==='exo'){
   chooseProvider('exo');
