@@ -15,8 +15,8 @@ const git=(...args)=>execFileSync('git',['-C',root,...args],{stdio:['ignore','pi
 try{
   assert.equal(assessBaseline(BASELINE).passed,true);
   for(const key of Object.keys(BASELINE))assert.equal(assessBaseline({...BASELINE,[key]:null}).passed,false);
-  assert.equal(assessBaseline({...BASELINE,playwright:'1.55.0',osVersion:'26.04'}).passed,false);
-  assert.deepEqual(parseOsRelease('ID=ubuntu\nVERSION_ID="24.04"\n'),{osId:'ubuntu',osVersion:'24.04'});
+  assert.equal(assessBaseline({...BASELINE,playwright:'1.55.0',osVersion:'24.04'}).passed,false);
+  assert.deepEqual(parseOsRelease('ID=ubuntu\nVERSION_ID="26.04"\n'),{osId:'ubuntu',osVersion:'26.04'});
   assert.throws(()=>parseOsRelease('ID=ubuntu\nID=debian'),/Duplicate/);
   fs.mkdirSync(root);
   // Real policy + minimal tracked source. No test edits to the actual checkout.
@@ -38,7 +38,7 @@ try{
   for(const item of bundle.contexts){
     const brief=item.governance;
     assert.equal(brief.contextId,item.manifest.id);assert.equal(brief.sourceCommit,bundle.sourceCommit);
-    assert.ok(brief.rules.some(r=>r.id==='DEPENDENCIES'));
+    assert.ok(brief.rules.some(r=>r.id==='DEPENDENCIES'&&r.text.includes('newest supported LTS')&&r.text.includes('Expedite security fixes')));
     assert.ok(brief.rules.some(r=>r.id==='SECURITY'));assert.ok(brief.rules.some(r=>r.id==='WELFARE'));
     assert.deepEqual(brief.paths,item.assignedPaths);
     const receipt={briefSha256:brief.briefSha256,results:brief.rules.map(r=>({id:r.id,status:'pass',evidence:'synthetic test only'}))};
