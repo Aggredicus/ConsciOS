@@ -10,6 +10,7 @@ const DEFAULT_MAX_BYTES=96000;
 const MAX_INITIAL_BYTES=26000;
 const ENTRY='local/workbench/index.html';
 const OUTPUT_MARKER='.conscios-pages-output';
+const RESERVED_OUTPUT_ROOTS=new Set(['.git','.github','local','runtime','genome','agents','audits','governance','observer','scripts','interfaces','cognition','development','state','artifacts','schemas','phenotype','tools','live','encounter','ci']);
 
 function args(argv){
   const out={output:DEFAULT_OUTPUT,maxBytes:DEFAULT_MAX_BYTES};
@@ -17,6 +18,7 @@ function args(argv){
     if(argv[i]==='--output')out.output=argv[++i];
     else if(argv[i]==='--max-bytes')out.maxBytes=Number(argv[++i]);
     else if(argv[i]==='--no-limit')out.maxBytes=Infinity;
+    else if(argv[i]==='--assessment')out.assessment=true;
     else throw new Error(`Unknown argument: ${argv[i]}`);
   }
   if(!out.output)throw new Error('--output requires a path');
@@ -101,9 +103,11 @@ async function dirSize(dir){
 function redirectHtml(){
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="0;url=./local/workbench/"><title>ConsciOS</title></head><body><a href="./local/workbench/">Open ConsciOS</a></body></html>';
 }
-export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX_BYTES}={}){
+export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX_BYTES,assessment=false}={}){
   const outRoot=path.resolve(root,output);
   if(outRoot===root||!outRoot.startsWith(root+path.sep))throw new Error('output must stay inside repository');
+  if(RESERVED_OUTPUT_ROOTS.has(path.relative(root,outRoot).split(path.sep)[0]))throw Error('Output overlaps reserved repository paths');
+  if(!(maxBytes>0)||typeof assessment!=='boolean')throw Error('Invalid build policy');
   await prepareOutput(outRoot);
   const html=await readFile(await sourceFile(ENTRY),'utf8');
   await ensureCopy(ENTRY,outRoot);
@@ -130,7 +134,7 @@ export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX
   // Preserve the existing deployment cap. Optimize emitted ESM only when required;
   // never modify source, remove diagnostics or raise the budget.
   let optimized=false,splitOptimized=false;
-  if(rawBytes>maxBytes){
+  if(assessment||rawBytes>maxBytes){
     const modules=[...seen].filter(rel=>rel.endsWith('.mjs')).sort();
     if(!modules.length)throw Error('No JavaScript modules available for footprint optimization');
     const version='0.25.12';
@@ -146,7 +150,7 @@ export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX
     // If independent module minification is insufficient, use split ESM
     // packaging. Source modules remain unchanged. Preserve every lazy entry
     // and worker URL, and keep all generated chunks beside the app.
-    if(await dirSize(outRoot)>maxBytes){
+    if(!assessment&&await dirSize(outRoot)>maxBytes){
       const entries=new Set(entryModules);
       for(const rel of modules){
         const source=await readFile(path.join(root,rel),'utf8');
@@ -211,7 +215,10 @@ export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX
   const initialBytes=files.filter(file=>initialFiles.has(file.path)).reduce((sum,file)=>sum+file.bytes,0);
   if(initialBytes>MAX_INITIAL_BYTES)throw new Error(`Initial app shell ${initialBytes} bytes exceeds budget ${MAX_INITIAL_BYTES}`);
   const report={format:'conscios-pages-footprint/v1',rawBytes,optimized,optimizer:splitOptimized?'esbuild@0.25.12 split ESM':optimized?'esbuild@0.25.12':null,totalBytes,maxBytes:Number.isFinite(maxBytes)?maxBytes:null,initialBytes,maxInitialBytes:MAX_INITIAL_BYTES,fileCount:files.length,files};
-  if(totalBytes>maxBytes)throw new Error(`Pages footprint ${totalBytes} bytes exceeds budget ${maxBytes}`);
+  report.profile=assessment?'performance-assessment':'legacy-release';
+  report.sizeTargets={total:DEFAULT_MAX_BYTES,initial:MAX_INITIAL_BYTES,totalExceeded:totalBytes>DEFAULT_MAX_BYTES,initialExceeded:initialBytes>MAX_INITIAL_BYTES};
+  report.releaseApproval=false; // A build receipt is never a performance or security acceptance decision.
+  if(!assessment&&totalBytes>maxBytes)throw new Error(`Pages footprint ${totalBytes} bytes exceeds budget ${maxBytes}`);
   return report;
 }
 if(path.resolve(process.argv[1]||'')===fileURLToPath(import.meta.url)){
