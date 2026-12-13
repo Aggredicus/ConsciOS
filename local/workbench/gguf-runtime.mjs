@@ -1,7 +1,7 @@
 import {getGgufModel} from '../../runtime/models/gguf-models.mjs';
 const version='4.0.0',cdn='https://cdn.jsdelivr.net/npm/@wllama/wllama@'+version+'/esm/';
 const clock=()=>performance.now();
-export async function loadGgufProvider({modelId,ggufContext=2048,onProgress=()=>{}}={},scope=globalThis,importRuntime=url=>import(url)){
+export async function loadGgufProvider({modelId,ggufContext=2048,cacheOnly=false,onProgress=()=>{}}={},scope=globalThis,importRuntime=url=>import(url)){
  const m=getGgufModel(modelId);
  if(!m)throw Error('Unknown GGUF model');
  if(!Number.isSafeInteger(ggufContext)||ggufContext<1024||ggufContext>32768)throw Error('Invalid GGUF context allocation');
@@ -15,7 +15,7 @@ export async function loadGgufProvider({modelId,ggufContext=2048,onProgress=()=>
  try{
  const params={n_ctx:ggufContext,n_gpu_layers:0,n_threads:scope.crossOriginIsolated?Math.min(4,scope.navigator.hardwareConcurrency||2):1,connections:2,progressCallback:({loaded,total})=>onProgress({file:m.file,loaded,total,progress:total>0?loaded/total*100:null})};
  const cached=(await engine.modelManager.getModels()).find(x=>x.url===url&&!x.mmprojUrl&&!x.draftUrl&&!x.loraUrls?.length);
- if(cached){weightSource='cached-model';onProgress({status:'Loading cached weights'});await engine.loadModel(cached,params)}else await engine.loadModelFromUrl(url,{...params,useCache:true});
+ if(cached){weightSource='cached-model';onProgress({status:'Loading cached weights'});await engine.loadModel(cached,params)}else if(cacheOnly)throw Error('Complete cached model not found. Disable cache-only to download.');else await engine.loadModelFromUrl(url,{...params,useCache:true});
  if(!engine.isModelLoaded())throw Error('GGUF runtime did not report a loaded model');
  }catch(e){await engine.exit().catch(()=>{});throw e}
  let closed=false,controller=null;
