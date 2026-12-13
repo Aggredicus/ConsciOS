@@ -135,6 +135,7 @@ assert.match(summary,/not a test of consciousness/i);
 
 for(const file of ['local/workbench/app.mjs','local/workbench/browser-runtime.mjs','local/workbench/browser-inference-worker.mjs','local/workbench/exo-runtime.mjs','local/workbench/exo-ui.mjs','local/workbench/landscape-ui.mjs'])execFileSync(process.execPath,['--check',file],{stdio:'pipe'});
 const ui=readFileSync('local/workbench/app.mjs','utf8');
+const contextUi=readFileSync('local/workbench/conversation-input.mjs','utf8');
 const browserUi=readFileSync('local/workbench/browser-runtime.mjs','utf8');
 const browserWorker=readFileSync('local/workbench/browser-inference-worker.mjs','utf8');
 const exoUi=readFileSync('local/workbench/exo-runtime.mjs','utf8');
@@ -156,14 +157,14 @@ assert.ok(html.includes('id="exoTools"')&&html.includes('Model library'),'Runtim
 assert.ok(ui.includes("./browser-runtime.mjs")&&browserUi.includes("new Worker")&&browserUi.includes("browser-inference-worker.mjs"),'compact app must proxy browser inference through a dedicated worker');
 assert.ok(browserWorker.includes("browser-transformers-host.mjs")&&browserWorker.includes("host.generate")&&browserWorker.includes("executionThread:'dedicated-worker'"),'dedicated worker must own Transformers.js generation and provenance');
 assert.ok(browserWorker.includes("compact-models.mjs")&&!ui.includes("STARTER_MODELS"),'worker must load only the reduced browser model catalog');
-assert.ok(ui.includes('adaptive-lease-v1')===false&&ui.includes('initialLease')&&ui.includes('hardLimit'),'compact chat must allocate adaptive output envelopes');
+assert.ok(ui.includes('adaptive-lease-v1')===false&&contextUi.includes('initialLease')&&contextUi.includes('hardLimit'),'compact chat must allocate adaptive output envelopes');
 assert.ok(!ui.includes('maxResponseUnits:192'),'compact chat must not restore the truncating 192-token ceiling');
 assert.ok(browserWorker.includes('/no_think')&&browserWorker.includes('stripThinking'),'Qwen compact chat must suppress visible reasoning blocks');
 assert.ok(browserWorker.includes('grant-large')&&browserWorker.includes('grant-small')&&browserWorker.includes('deny-hard-limit'),'worker must record adaptive lease decisions');
 assert.ok(browserWorker.includes('finishReason')&&browserWorker.includes('outputTokenCount'),'worker must preserve provider stop diagnostics');
-assert.ok(ui.includes('conversationMessages'),'compact app must send explicit visible conversation history');
-assert.ok(ui.includes("requestingModule:'Expression'"),'chat inference must declare its requesting module');
-assert.ok(ui.includes("hiddenContextPolicy:'none'"),'compact app must preserve explicit-context-only inference');
+assert.ok(contextUi.includes('conversationMessages'),'compact app must send explicit visible conversation history');
+assert.ok(contextUi.includes("requestingModule:'Expression'"),'chat inference must declare its requesting module');
+assert.ok(contextUi.includes("hiddenContextPolicy:'none'"),'compact app must preserve explicit-context-only inference');
 assert.ok(ui.includes("state.messages.slice(-24)")&&ui.includes('state.messages.length>24'),'compact app must bound persisted and active conversation history');
 assert.ok(!ui.includes('createDeterministicMockModel'),'primary compact UI must not expose the old deterministic-control surface');
 assert.ok(!ui.includes('notebook-engine'),'primary compact UI must not load the old notebook engine');
