@@ -28,3 +28,5 @@ const request=conversationInput({messages},effectiveSettings({historyPairs:0,inp
 assert.equal(request.input.maxInputTokens,4096);assert.equal(request.input.maxResponseUnits,1024);assert.equal(request.input.conversationMessages.length,1);
 assert.throws(()=>conversationInput({messages:[{role:'user',content:'x'.repeat(1025)}]},effectiveSettings({contextBytes:1024}),()=> 'fixture'),/CONSCIOS_CONTEXT_LIMIT/);
 console.log('Resource settings contract passed: custom budgets, history selection, byte guard and validation.');
+
+const noErrorContext=conversationInput({messages:[{role:'user',content:'failed'},{role:'assistant',content:'Runtime error: test',provider:'system'},{role:'user',content:'retry'}]},effectiveSettings({}),()=> 'fixture');assert.equal(noErrorContext.input.conversationMessages.length,1);
