@@ -11,6 +11,7 @@ import {spawn} from 'node:child_process';
 import {createHash,randomBytes} from 'node:crypto';
 import {COMPACT_MODELS} from '../../../runtime/models/compact-models.mjs';
 import {GGUF_MODELS} from '../../../runtime/models/gguf-models.mjs';
+import {STARTUP_TARGETS,assessStartup,assessModelSmoke} from './quality-policy.mjs';
 
 const isolated=!process.argv.includes('--unisolated'),startupOnly=process.argv.includes('--startup-only');
 const manifests=[...COMPACT_MODELS,...GGUF_MODELS],ids=process.argv.slice(2).filter(x=>!x.startsWith('--'));
@@ -19,7 +20,7 @@ assert.ok(selected.length&&(!ids.length||selected.length===new Set(ids).size),'U
 const chrome=[process.env.CONSCIOS_BROWSER_BINARY,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser'].filter(Boolean).find(existsSync);
 if(!chrome)throw Error('Real model matrix blocked: Chrome unavailable');
 const root=mkdtempSync(join(resolve('.'),'.model-matrix-site-'));
-try{console.log('ACTUAL DEPLOYMENT BUILD '+JSON.stringify(await buildPagesSite({output:basename(root)})))}catch(error){rmSync(root,{recursive:true,force:true});throw error}
+try{console.log('ACTUAL DEPLOYMENT BUILD '+JSON.stringify(await buildPagesSite({output:basename(root),assessment:process.argv.includes('--assessment')})))}catch(error){rmSync(root,{recursive:true,force:true});throw error}
 const server=createServer((req,res)=>{
  try{
  const u=new URL(req.url,'http://localhost'),p=u.pathname==='/'?'local/workbench/index.html':decodeURIComponent(u.pathname).slice(1),file=resolve(root,p);
@@ -34,7 +35,7 @@ const receipts=[];
 async function run(m){
  const dir=mkdtempSync(join(tmpdir(),'conscios-real-model-'));
  const child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--no-first-run','--disable-background-networking','--remote-debugging-port=0','--user-data-dir='+dir,'about:blank'],{stdio:['ignore','ignore','pipe']});
- let ws,stderr='',id=0;const pending=new Map();child.stderr.on('data',b=>stderr=(stderr+b).slice(-2000));
+ let ws,stderr='',id=0,phase='startup';const pending=new Map();child.stderr.on('data',b=>stderr=(stderr+b).slice(-2000));
  async function until(fn,ms,label){const end=Date.now()+ms;while(Date.now()<end){if(child.exitCode!==null||child.signalCode!==null)throw Error('Chrome exited: '+stderr);const v=await fn();if(v)return v;await delay(500)}throw Error('Timeout: '+label)}
  try{
  const port=await until(()=>{try{return Number(readFileSync(join(dir,'DevToolsActivePort'),'utf8').split('\n')[0])||null}catch{return null}},15000,'Chrome startup');
@@ -42,7 +43,7 @@ async function run(m){
  ws=new WebSocket(pages.find(p=>p.type==='page').webSocketDebuggerUrl);
  await new Promise((ok,no)=>{ws.addEventListener('open',ok,{once:true});ws.addEventListener('error',no,{once:true})});
  ws.addEventListener('message',e=>{const x=JSON.parse(e.data),p=pending.get(x.id);if(!p)return;pending.delete(x.id);clearTimeout(p.timer);x.error?p.no(Error(x.error.message)):p.ok(x.result)});
- function cdp(method,params={}){return new Promise((ok,no)=>{const n=++id,timer=setTimeout(()=>{pending.delete(n);no(Error('CDP timeout: '+method))},15000);pending.set(n,{ok,no,timer});ws.send(JSON.stringify({id:n,method,params}))})}
+ function cdp(method,params={}){return new Promise((ok,no)=>{const n=++id,timer=setTimeout(()=>{pending.delete(n);no(Error('CDP timeout during '+phase+': '+method))},15000);pending.set(n,{ok,no,timer});ws.send(JSON.stringify({id:n,method,params}))})}
  async function evaluate(expression){const x=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(x.exceptionDetails)throw Error(x.exceptionDetails.exception?.description||x.exceptionDetails.text);return x.result.value}
  await cdp('Page.navigate',{url:origin+'/local/workbench/index.html?provider=browser'});
  await until(()=>evaluate("document.readyState==='complete'&&document.getElementById('browserModel')?.options.length===10"),20000,'model catalog');
@@ -57,15 +58,15 @@ async function run(m){
   await until(()=>evaluate("performance.timeOrigin!=="+JSON.stringify(previousOrigin)+"&&document.readyState==='complete'&&performance.getEntriesByName('conscios-catalog-ready').length>0"),20000,'repeat startup');
   warm.push(await measureStartup());
  }
- const perf={cold,warm,isolated,environment:'headless Chrome loopback; repeat visits with warm static cache; not physical Android',thresholds:{coldCatalogMs:1500,warmMedianCatalogMs:500,medianTabPaintMs:100}};
+ const perf={cold,warm,isolated,environment:'headless Chrome loopback; repeat visits with warm static cache; not physical Android',thresholds:STARTUP_TARGETS,acceptance:assessStartup(cold,warm)};
  console.log('STARTUP_PERFORMANCE_RECEIPT '+JSON.stringify(perf));
- assert.ok(cold.catalogReadyMs<=1500,'Cold catalog readiness exceeds 1500 ms');
- assert.ok(warm.map(x=>x.catalogReadyMs).sort((a,b)=>a-b)[1]<=500,'Median repeat catalog readiness exceeds 500 ms');
- assert.ok([cold,...warm].every(x=>x.medianTabPaintMs<=100),'Median tab paint exceeds 100 ms on controlled CI runner');
+ assert.equal(perf.acceptance.passed,true,'Startup quality gate: '+JSON.stringify(perf.acceptance));
  if(startupOnly)return {id:m.id,status:'startup-only',performance:perf};
+ phase='model load';
  await evaluate(`(()=>{document.querySelector('[data-tab="runtime"]').click();const s=document.getElementById('browserModel');s.value=${JSON.stringify(m.id)};s.dispatchEvent(new Event('change'));document.getElementById('largeModelConsent').checked=true;document.getElementById('loadBrowser').click()})()`);
  let previous='';
  await until(async()=>{const s=await evaluate("document.getElementById('browserStatus').textContent"),bad=await evaluate("document.getElementById('browserStatus').classList.contains('bad')");if(bad)throw Error(s);if(s!==previous){previous=s;if(!s.includes('%'))console.log(m.id+' '+s)}return s.includes('ready on')},Number(process.env.CONSCIOS_MODEL_LOAD_TIMEOUT_MS)||600000,'actual model load');
+ phase='initial generation';
  const marker='TAG-'+randomBytes(5).toString('hex'),prompt='What is 17 + 25? Reply with the number, a space, then this exact marker: '+marker;
  await evaluate(`(()=>{document.querySelector('[data-tab="chat"]').click();document.getElementById('prompt').value=${JSON.stringify(prompt)};document.getElementById('composer').requestSubmit()})()`);
  await until(()=>evaluate("document.querySelectorAll('.msg.assistant').length>0&&document.getElementById('messages').getAttribute('aria-busy')==='false'"),180000,'actual generation');
@@ -75,13 +76,17 @@ async function run(m){
  assert.ok(result.provenance.requestId&&Number.isFinite(result.provenance.timing?.elapsedMs));
  const receipt={id:m.id,status:'generated',model:result.provenance.provider,elapsedMs:result.provenance.timing.elapsedMs,output:result.text,outputSha256:createHash('sha256').update(result.text).digest('hex'),arithmeticCorrect:/\b42\b/.test(result.text),markerRetained:result.text.includes(marker)};
  console.log('REAL_MODEL_RECEIPT '+JSON.stringify(receipt));
+ phase='correction generation';
  const correction='Correction: calculate 17 + 26 instead. Reply with the number only.';
  await evaluate("(()=>{document.getElementById('prompt').value="+JSON.stringify(correction)+";document.getElementById('composer').requestSubmit()})()");
  await until(()=>evaluate("document.querySelectorAll('.msg.assistant').length>=2&&document.getElementById('messages').getAttribute('aria-busy')==='false'"),180000,'correction generation');
  const second=await evaluate("({text:[...document.querySelectorAll('.msg.assistant .bubble')].at(-1)?.textContent,provenance:JSON.parse(localStorage.getItem('conscios-lite-v1')||'{}').lastProvenance})");
  assert.ok(second.text&&!/^Runtime error:|^Stopped\.$/.test(second.text));assert.notEqual(second.provenance?.requestId,result.provenance.requestId);assert.equal(second.provenance?.provider?.modelId,m.model);
  receipt.correction={output:second.text,correct:/^43[.!]?$/.test(second.text.trim()),changed:second.text!==result.text,elapsedMs:second.provenance.timing.elapsedMs};receipt.performance=perf;
+ receipt.behaviorAcceptance=assessModelSmoke({text:result.text,marker,correction:second.text});
  console.log('REAL_MODEL_CORRECTION '+JSON.stringify(receipt.correction));
+ console.log('MODEL_BEHAVIOR_ACCEPTANCE '+JSON.stringify(receipt.behaviorAcceptance));
+ phase='session controls';
  // Actual browser settings/clear/reload controls. Interruption marker is an explicitly controlled fixture.
  const settings=await evaluate("(()=>{const old=window.confirm;window.confirm=()=>true;try{document.querySelector('[data-tab=runtime]').click();document.getElementById('resource-inputTokens').value='1024';document.getElementById('resource-outputTokens').value='256';document.getElementById('applyResources').click();return JSON.parse(localStorage.getItem('conscios-resource-settings-v1'))}finally{window.confirm=old}})()");
  assert.equal(settings.inputTokens,1024);assert.equal(settings.outputTokens,256);
@@ -97,7 +102,10 @@ async function run(m){
  await until(()=>evaluate("performance.timeOrigin!=="+JSON.stringify(oldOrigin)+"&&performance.getEntriesByName('conscios-catalog-ready').length>0"),20000,'recovery reload');
  const recovered=await evaluate("({journal:JSON.parse(localStorage.getItem('conscios-diagnostics-v1')),session:JSON.parse(localStorage.getItem('conscios-lite-v1')),settings:JSON.parse(localStorage.getItem('conscios-resource-settings-v1')),retry:!!document.getElementById('retryUnfinished')})");
  assert.equal(recovered.journal.pending,null);assert.ok(recovered.journal.errors.some(e=>e.kind==='interrupted-session'));assert.equal(recovered.session.messages[0].content,'Controlled interruption marker');assert.equal(recovered.settings.inputTokens,1024);assert.ok(recovered.retry);
- console.log('SESSION_UI_RECEIPT '+JSON.stringify({actualBrowser:true,settingsPersisted:true,clearCancelPreserved:true,clearConfirmed:true,exportBlobVerified:true,recoveryFromControlledMarker:true,actualCrash:false}));return receipt;
+ console.log('SESSION_UI_RECEIPT '+JSON.stringify({actualBrowser:true,settingsPersisted:true,clearCancelPreserved:true,clearConfirmed:true,exportBlobVerified:true,recoveryFromControlledMarker:true,actualCrash:false}));
+ // Distinguish a functioning runtime from incorrect or instruction-noncompliant output.
+ if(!receipt.behaviorAcceptance.passed)receipt.status='behavior-failed';
+ return receipt;
  }finally{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('Browser closed'))}pending.clear();ws?.close();child.kill('SIGTERM');await new Promise(ok=>{if(child.exitCode!==null||child.signalCode!==null)ok();else{child.once('exit',ok);setTimeout(()=>{child.kill('SIGKILL');ok()},2000).unref()}});rmSync(dir,{recursive:true,force:true})}
 }
 try{
