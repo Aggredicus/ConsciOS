@@ -15,12 +15,13 @@ async function github(path){
  try{while(true){const {done,value}=await reader.read();if(done)break;if((total+=value.length)>256000)throw Error('GitHub response exceeds read budget');parts.push(value)}}finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
  const all=new Uint8Array(total);let at=0;for(const p of parts){all.set(p,at);at+=p.length}return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(all))
 }
-export async function readSource(repo,path,get=github){
+export async function readSource(repo,path,get=github,exactCommit=''){
  if(!publicRepo(repo)||typeof path!=='string'||path.length>200)throw Error('Select a public repository and exact source path');
  const parts=path.split('/'),branch=repo.default_branch;
  if(parts.length>8||!parts.every(validPart)||typeof branch!=='string'||branch.length>180||!branch.split('/').every(validPart))throw Error('Invalid source path or branch');
- const base='repos/'+repo.full_name+'/git/',ref=await get(base+'ref/heads/'+branch.split('/').map(encodeURIComponent).join('/')),commit=ref.object?.sha;
- if(ref.object?.type!=='commit'||!sha(commit))throw Error('Unresolved branch');
+ const base='repos/'+repo.full_name+'/git/';let commit=exactCommit;
+ if(commit!==''&&!sha(commit))throw Error('Enter an exact 40-character commit SHA');
+ if(!commit){const ref=await get(base+'ref/heads/'+branch.split('/').map(encodeURIComponent).join('/'));commit=ref.object?.sha;if(ref.object?.type!=='commit'||!sha(commit))throw Error('Unresolved branch')};
  const c=await get(base+'commits/'+commit);let tree=c.tree?.sha,entry;
  if(c.sha!==commit||!sha(tree))throw Error('Commit identity mismatch');
  for(let i=0;i<parts.length;i++){
@@ -89,10 +90,10 @@ export function referenceForChat(state,prompt,limit){
 }
 export function mountSelfEvidence(root,read){
  readState=read;const el=root.ownerDocument.createElement('details');el.className='card';
- el.innerHTML='<summary>Chat self & repository evidence</summary><p>Public inventory, selected source, or a public collector graph for browser models. Review the snapshot before enabling; replies and exports can retain excerpts. Private or unknown-visibility graphs are excluded.</p><button type="button">Enable current public snapshot</button> <button type="button">Disable</button><p>Read selected repository file at its resolved commit.</p><input aria-label="Source path" value="README.md"><button type="button">Read source</button><p role="status"></p>';
- const [enable,disable,load]=el.querySelectorAll('button'),path=el.querySelector('input'),status=el.querySelector('[role=status]');let epoch=0;
+ el.innerHTML='<summary>Chat self & repository evidence</summary><p>Public inventory, selected source, or a public collector graph for browser models. Review the snapshot before enabling; replies and exports can retain excerpts. Private or unknown-visibility graphs are excluded.</p><button type="button">Enable current public snapshot</button> <button type="button">Disable</button><p>Read selected repository file at its current default tip or an exact historical commit.</p><input aria-label="Source path" value="README.md"><input aria-label="Historical commit SHA" placeholder="Commit SHA (optional)" maxlength="40"><button type="button">Read source</button><p role="status"></p>';
+ const [enable,disable,load]=el.querySelectorAll('button'),path=el.querySelector('input'),commitField=el.querySelector('[aria-label="Historical commit SHA"]'),status=el.querySelector('[role=status]');let epoch=0;
  enable.onclick=()=>{const s=read();epoch++;file=null;approval=null;const graph=s.artifact?publicGraph(s.artifact):null;if((s.artifact&&!graph)||!s.repos.length){status.textContent='Load public GitHub inventory or a canonical public collector graph first.';return}approval={repos:s.repos,scan:s.scan,artifact:s.artifact,graph};status.textContent='Enabled for this snapshot. New scans require approval.'};
  disable.onclick=()=>{epoch++;approval=file=null;status.textContent='Disabled; previous replies remain.'};
- load.onclick=async()=>{const s=read(),selection=s.selected,scan=s.scan,repos=s.repos,t=++epoch;file=null;if(s.artifact||approval?.repos!==s.repos||approval?.scan!==s.scan){status.textContent='Enable the current snapshot first.';return}load.disabled=true;try{const source=await readSource(selection,path.value);if(epoch===t&&read().selected===selection&&read().scan===scan&&read().repos===repos&&approval?.scan===scan&&approval?.repos===repos){file={selection,scan,source};status.textContent=source.path+' @ '+source.commit.slice(0,12)+' ready for chat.'}}catch(e){if(epoch===t)status.textContent=e.message}finally{load.disabled=false}};
+ load.onclick=async()=>{const s=read(),selection=s.selected,scan=s.scan,repos=s.repos,t=++epoch;file=null;if(s.artifact||approval?.repos!==s.repos||approval?.scan!==s.scan){status.textContent='Enable the current snapshot first.';return}load.disabled=true;try{const source=await readSource(selection,path.value,github,commitField.value.trim());if(epoch===t&&read().selected===selection&&read().scan===scan&&read().repos===repos&&approval?.scan===scan&&approval?.repos===repos){file={selection,scan,source};status.textContent=source.path+' @ '+source.commit.slice(0,12)+' ready for chat.'}}catch(e){if(epoch===t)status.textContent=e.message}finally{load.disabled=false}};
  root.prepend(el)
 }
