@@ -23,6 +23,8 @@ try{
  await assert.rejects(buildPagesSite({output:relative(process.cwd(),unowned)}),/nonempty unmarked/);
  assert.equal(await readFile(join(unowned,'sentinel'),'utf8'),'retain');
  await assert.rejects(buildPagesSite({output:'genome/quality-policy-test'}),/reserved repository paths/);
+ await assert.rejects(buildPagesSite({output:'artifacts'}),/reserved repository paths/);
+ await assert.rejects(buildPagesSite({output:'artifacts/pages-smoke/child'}),/reserved repository paths/);
  if(process.platform!=='win32'){
   await symlink(unowned,link,'dir');
   await assert.rejects(buildPagesSite({output:relative(process.cwd(),link)}),/Symlink/);
