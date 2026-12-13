@@ -4,6 +4,7 @@ export const browserModels=[...COMPACT_MODELS.map(m=>({id:m.id,label:m.label,lar
 const size=mb=>mb>=1000?(mb/1000).toFixed(2)+' GB':mb+' MB';
 export function mountModelCatalog(select,load,preferred){
  const doc=select.ownerDocument,notice=doc.createElement('div');
+ const desktop=doc.createElement('details');desktop.id='desktopLibrary';desktop.className='card';desktop.innerHTML='<summary>Desktop model library · 128 GiB</summary>';doc.getElementById('runtimeStatus').closest('section').after(desktop);desktop.addEventListener('toggle',async()=>{if(!desktop.open||desktop.dataset.loaded)return;desktop.dataset.loaded='1';try{(await import('./desktop-library.mjs')).mountDesktopLibrary(desktop)}catch(e){desktop.dataset.loaded='';desktop.append(doc.createTextNode(String(e.message||e)))}});
  notice.innerHTML='<p class="small muted" id="modelNoticeText"></p><label class="small" id="largeModelNotice" hidden><input type="checkbox" id="largeModelConsent"> Approve experimental download.</label>';
  select.parentElement.after(notice);
  select.replaceChildren();for(const backend of ['onnx','gguf']){
