@@ -35,6 +35,7 @@ export function inspectLedger(ledger){
   }else if(e.kind==='observation'){
    if(!exact(e.payload,['goalId','observation'])||!goals.has(e.payload.goalId))fail('Unknown goal');
    const g=goals.get(e.payload.goalId),o=observation(e.payload.observation),b=g.proposal.baseline;
+   if(!finite(o.value-b.value))fail('Outcome delta exceeds finite range');
    if(o.metric!==b.metric||o.unit!==b.unit||o.condition!==b.condition||o.commit===b.commit||o.evidenceId===b.evidenceId||o.receiptSha256===b.receiptSha256)fail('Unmatched or reused outcome reference');
    const key=g.goalId+':'+o.evidenceId;
    if(evidence.has(key)||g.observations.some(v=>v.receiptSha256===o.receiptSha256))fail('Duplicate outcome evidence');
