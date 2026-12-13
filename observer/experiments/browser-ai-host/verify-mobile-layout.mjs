@@ -11,7 +11,7 @@ else{
  const html=readFileSync('local/workbench/index.html','utf8'),css=readFileSync('local/workbench/app.css','utf8'),app=readFileSync('local/workbench/app.mjs','utf8');
  // Actual DOM, CSS and Workbench render functions. Text is a controlled layout fixture; no model calls.
  const fixture=html.replace('<link rel="stylesheet" href="./app.css">',()=>'<style>'+css+'</style>').replace('<script type="module" src="./app.mjs"></script>',()=>'<script>'+app+'\nwindow.layoutFixture=()=>{state.messages=[{role:"user",content:"Long observation ".repeat(30)+"A".repeat(500)},{role:"assistant",content:"Long response ".repeat(30)+"B".repeat(500),provider:"onnx-community/Qwen3-1.7B-ONNX"}];renderMessages();setHeader("onnx-community/Qwen3-1.7B-ONNX · 2.1s first · 3.0s total","ok")};</script>');
- const server=createServer((q,s)=>{if(!q.url.startsWith('/?'))return s.writeHead(404).end();s.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});s.end(fixture)});
+ const server=createServer((q,s)=>{const files={'/model-catalog.mjs':'local/workbench/model-catalog.mjs','/runtime/models/compact-models.mjs':'runtime/models/compact-models.mjs','/runtime/models/model-manifest-validation.mjs':'runtime/models/model-manifest-validation.mjs'};if(files[q.url]){s.writeHead(200,{'Content-Type':'text/javascript'});return s.end(readFileSync(files[q.url]))}if(!q.url.startsWith('/?'))return s.writeHead(404).end();s.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});s.end(fixture)});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--no-first-run','--remote-debugging-port=0','--user-data-dir='+dir,'about:blank'],{stdio:'ignore'});
  let ws,id=0;const pending=new Map();
@@ -25,8 +25,9 @@ else{
   function call(method,params={}){return new Promise((resolve,reject)=>{const k=++id,t=setTimeout(()=>{pending.delete(k);reject(Error('CDP timeout '+method))},10000);pending.set(k,{resolve,reject,t});ws.send(JSON.stringify({id:k,method,params}))})}
   async function evaluate(expression){const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value}
   await call('Page.navigate',{url:'http://127.0.0.1:'+server.address().port+'/?provider=browser'});
-  await until(()=>evaluate('typeof window.layoutFixture==="function"'));
+  await until(()=>evaluate('typeof window.layoutFixture==="function"&&document.getElementById("browserModel").options.length===10'));
   await evaluate('window.layoutFixture()');
+  const native=await evaluate(`(()=>{const s=document.getElementById('browserModel');s.value='gemma4-e4b';s.dispatchEvent(new Event('change'));const disabled=document.getElementById('loadBrowser').disabled;s.value='qwen3-4b-instruct-2507';s.dispatchEvent(new Event('change'));return {disabled,enabled:!document.getElementById('loadBrowser').disabled,consentVisible:!document.getElementById('largeModelNotice').hidden}})()`);assert.deepEqual(native,{disabled:true,enabled:true,consentVisible:true});
   for(const [width,height] of [[320,740],[360,800],[412,915],[412,370],[915,412],[360,800]]){
    await call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:true,screenWidth:width,screenHeight:height});
    const result=await evaluate(`(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const v=document.documentElement.clientWidth;
