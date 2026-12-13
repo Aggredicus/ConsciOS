@@ -11,12 +11,15 @@ export async function loadGgufProvider({modelId,ggufContext=2048,onProgress=()=>
  const {Wllama}=await importRuntime(cdn+'index.js');
  const engine=new Wllama({default:cdn+'wasm/wllama.wasm'},{parallelDownloads:1});
  const started=clock(),url='https://huggingface.co/'+m.model+'/resolve/'+m.revision+'/'+m.file;
+ let weightSource='download-or-resume';
  try{
- await engine.loadModelFromUrl(url,{useCache:true,n_ctx:ggufContext,n_gpu_layers:0,n_threads:scope.crossOriginIsolated?Math.min(4,scope.navigator.hardwareConcurrency||2):1,connections:2,progressCallback:({loaded,total})=>onProgress({file:m.file,loaded,total,progress:total>0?loaded/total*100:null})});
+ const params={n_ctx:ggufContext,n_gpu_layers:0,n_threads:scope.crossOriginIsolated?Math.min(4,scope.navigator.hardwareConcurrency||2):1,connections:2,progressCallback:({loaded,total})=>onProgress({file:m.file,loaded,total,progress:total>0?loaded/total*100:null})};
+ const cached=(await engine.modelManager.getModels()).find(x=>x.url===url&&!x.mmprojUrl&&!x.draftUrl&&!x.loraUrls?.length);
+ if(cached){weightSource='cached-model';onProgress({status:'Loading cached weights'});await engine.loadModel(cached,params)}else await engine.loadModelFromUrl(url,{...params,useCache:true});
  if(!engine.isModelLoaded())throw Error('GGUF runtime did not report a loaded model');
  }catch(e){await engine.exit().catch(()=>{});throw e}
  let closed=false,controller=null;
- const p={kind:'browser-gguf-local',modelId:m.model,revision:m.revision,file:m.file,dtype:'Q4_K_M',device:'wasm',runtime:'@wllama/wllama@'+version,executionThread:'runtime-worker',inferenceLocation:'browser-local',remoteInference:false,contextTokens:ggufContext,loadElapsedMs:Math.round(clock()-started)};
+ const p={kind:'browser-gguf-local',modelId:m.model,revision:m.revision,file:m.file,dtype:'Q4_K_M',device:'wasm',runtime:'@wllama/wllama@'+version,executionThread:'runtime-worker',inferenceLocation:'browser-local',remoteInference:false,contextTokens:ggufContext,weightSource,loadElapsedMs:Math.round(clock()-started)};
  const provider={id:'browser-gguf',provenance:()=>({...p}),cancel:()=>controller?.abort(),async dispose(){closed=true;controller?.abort();await engine.exit()},async infer(input,{onText=()=>{}}={}){
  if(closed||controller)throw Error('GGUF runtime closed or busy');
  const ac=new AbortController();controller=ac;const start=clock();
