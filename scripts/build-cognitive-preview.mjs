@@ -19,8 +19,10 @@ export function buildPreview(){
     modules.set(file,'function(){\n'+source+'\nreturn {'+names.join(',')+'};\n}');
   }
   visit('runtime/cognitive-preview.mjs');
+  visit('runtime/model-assisted-preview.mjs');
+  visit('runtime/models/preview-model-worker.mjs');
   const bundle='const factories={'+[...modules].map(([k,v])=>JSON.stringify(k)+':'+v).join(',\n')+'};\nconst cache=new Map();\nfunction load(id){if(!cache.has(id)){if(!Object.hasOwn(factories,id))throw new Error("Missing module "+id);cache.set(id,factories[id]());}return cache.get(id);}\n';
-  return readFileSync(path.join(root,'local/cognitive-preview/template.html'),'utf8').replace('@@BASE@@',SOURCE_BASELINE).replace('@@BUNDLE@@',()=>bundle);
+  return readFileSync(path.join(root,'local/cognitive-preview/template.html'),'utf8').replace('@@BASE@@',SOURCE_BASELINE).replace('@@BUNDLE@@',()=>bundle+'\nconst MODEL_WORKER_SOURCE='+JSON.stringify(bundle+"\nload('runtime/models/preview-model-worker.mjs').installPreviewModelWorker();").replace(/</g,'\\u003c')+';\n');
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const output=process.argv[2]||'local/cognitive-preview/standalone.html';
