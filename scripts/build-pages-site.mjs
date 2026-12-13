@@ -106,7 +106,9 @@ function redirectHtml(){
 export async function buildPagesSite({output=DEFAULT_OUTPUT,maxBytes=DEFAULT_MAX_BYTES,assessment=false}={}){
   const outRoot=path.resolve(root,output);
   if(outRoot===root||!outRoot.startsWith(root+path.sep))throw new Error('output must stay inside repository');
-  if(RESERVED_OUTPUT_ROOTS.has(path.relative(root,outRoot).split(path.sep)[0]))throw Error('Output overlaps reserved repository paths');
+  const outputRelative=path.relative(root,outRoot).split(path.sep).join('/');
+  // Exact existing CI destination only; generated marker and symlink checks still apply.
+  if(outputRelative!=='artifacts/pages-smoke'&&RESERVED_OUTPUT_ROOTS.has(outputRelative.split('/')[0]))throw Error('Output overlaps reserved repository paths');
   if(!(maxBytes>0)||typeof assessment!=='boolean')throw Error('Invalid build policy');
   await prepareOutput(outRoot);
   const html=await readFile(await sourceFile(ENTRY),'utf8');
