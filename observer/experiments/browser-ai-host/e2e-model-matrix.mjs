@@ -14,7 +14,7 @@ import {GGUF_MODELS} from '../../../runtime/models/gguf-models.mjs';
 
 const isolated=!process.argv.includes('--unisolated'),startupOnly=process.argv.includes('--startup-only');
 const manifests=[...COMPACT_MODELS,...GGUF_MODELS],ids=process.argv.slice(2).filter(x=>!x.startsWith('--'));
-const selected=process.argv.includes('--all')?manifests:manifests.filter(m=>(ids.length?ids:['qwen3.5-4b']).includes(m.id));
+const selected=process.argv.includes('--all')?manifests:manifests.filter(m=>(ids.length?ids:['qwen3.5-4b','smollm2-135m-instruct']).includes(m.id));
 assert.ok(selected.length&&(!ids.length||selected.length===new Set(ids).size),'Unknown or missing model IDs');
 const chrome=[process.env.CONSCIOS_BROWSER_BINARY,'/usr/bin/google-chrome','/usr/bin/google-chrome-stable','/usr/bin/chromium','/usr/bin/chromium-browser'].filter(Boolean).find(existsSync);
 if(!chrome)throw Error('Real model matrix blocked: Chrome unavailable');
@@ -66,6 +66,7 @@ async function run(m){
  await evaluate(`(()=>{document.querySelector('[data-tab="runtime"]').click();const s=document.getElementById('browserModel');s.value=${JSON.stringify(m.id)};s.dispatchEvent(new Event('change'));document.getElementById('largeModelConsent').checked=true;document.getElementById('loadBrowser').click()})()`);
  let previous='';
  await until(async()=>{const s=await evaluate("document.getElementById('browserStatus').textContent"),bad=await evaluate("document.getElementById('browserStatus').classList.contains('bad')");if(bad)throw Error(s);if(s!==previous){previous=s;if(!s.includes('%'))console.log(m.id+' '+s)}return s.includes('ready on')},Number(process.env.CONSCIOS_MODEL_LOAD_TIMEOUT_MS)||600000,'actual model load');
+ if(!m.file)await evaluate("(()=>{const old=window.confirm;window.confirm=()=>true;try{document.getElementById('resource-outputTokens').value='128';document.getElementById('applyResources').click()}finally{window.confirm=old}})()");
  const marker='TAG-'+randomBytes(5).toString('hex'),prompt='What is 17 + 25? Reply with the number, a space, then this exact marker: '+marker;
  await evaluate(`(()=>{document.querySelector('[data-tab="chat"]').click();document.getElementById('prompt').value=${JSON.stringify(prompt)};document.getElementById('composer').requestSubmit()})()`);
  await until(()=>evaluate("document.querySelectorAll('.msg.assistant').length>0&&document.getElementById('messages').getAttribute('aria-busy')==='false'"),180000,'actual generation');
@@ -103,15 +104,15 @@ async function run(m){
  const cacheBefore=await until(async()=>{const r=await evaluate("document.getElementById('modelCacheStatus').dataset.result||null");return r&&JSON.parse(r)},60000,'cache inventory');
  const kind=m.file?'gguf':'onnx';assert.equal(cacheBefore[kind].status,'observed');assert.ok(cacheBefore[kind].files>0,'No recognized cached model files');
  await cdp('Network.enable');await cdp('Network.setBlockedURLs',{urls:['https://huggingface.co/'+m.model+'/resolve/*']});
- await evaluate("(()=>{const s=document.getElementById('browserModel');s.value="+JSON.stringify(m.id)+";s.dispatchEvent(new Event('change'));document.getElementById('largeModelConsent').checked=true;document.getElementById('loadBrowser').click()})()");
+ await evaluate("(()=>{const s=document.getElementById('browserModel');s.value="+JSON.stringify(m.id)+";s.dispatchEvent(new Event('change'));document.getElementById('largeModelConsent').checked=true;document.getElementById('modelCacheOnly').checked=true;document.getElementById('loadBrowser').click()})()");
  await until(async()=>{const s=await evaluate("document.getElementById('browserStatus').textContent"),bad=await evaluate("document.getElementById('browserStatus').classList.contains('bad')");if(bad)throw Error(s);return s.includes('ready on')},600000,'reload cached model');
- if(kind==='gguf')assert.match(await evaluate("document.getElementById('browserStatus').textContent"),/cached weights/);
+ assert.match(await evaluate("document.getElementById('browserStatus').textContent"),/cached weights/);
  await cdp('Network.setBlockedURLs',{urls:[]});
  await evaluate("(()=>{const old=window.confirm;window.confirm=()=>true;try{document.getElementById('clearModelCache').click()}finally{window.confirm=old}})()");
  const cacheAfter=await until(async()=>{const r=await evaluate("document.getElementById('modelCacheStatus').dataset.result||null");return r&&JSON.parse(r)},60000,'clear cache');
  assert.equal(cacheAfter[kind].status,'observed');assert.equal(cacheAfter[kind].files,0);
  assert.equal(await evaluate("JSON.parse(localStorage.getItem('conscios-lite-v1')).messages[0].content"),'Controlled interruption marker');
- console.log('MODEL_CACHE_RECEIPT '+JSON.stringify({backend:kind,filesBefore:cacheBefore[kind].files,filesAfter:cacheAfter[kind].files,reloaded:true,explicitCachedModelPath:kind==='gguf',pageTargetModelURLBlocked:true,workerNetworkCoverageNotEstablished:true,conversationPreserved:true}));return receipt;
+ console.log('MODEL_CACHE_RECEIPT '+JSON.stringify({backend:kind,filesBefore:cacheBefore[kind].files,filesAfter:cacheAfter[kind].files,reloaded:true,explicitCachedModelPath:true,cacheOnlyRequested:true,pageTargetModelURLBlocked:true,workerNetworkCoverageNotEstablished:true,conversationPreserved:true}));return receipt;
  }finally{for(const p of pending.values()){clearTimeout(p.timer);p.no(Error('Browser closed'))}pending.clear();ws?.close();child.kill('SIGTERM');await new Promise(ok=>{if(child.exitCode!==null||child.signalCode!==null)ok();else{child.once('exit',ok);setTimeout(()=>{child.kill('SIGKILL');ok()},2000).unref()}});rmSync(dir,{recursive:true,force:true})}
 }
 try{
