@@ -20,9 +20,32 @@ export function createJournal(storage,now=()=>new Date().toISOString()){
 export function buildSessionExport(journal,messages,provenance,scope=globalThis){
  return {format:'conscios-session-log/v1',exportedAt:new Date().toISOString(),privacy:'Contains private conversation text and diagnostic error messages. Review before sharing. No automatic upload.',retention:'Most recent 24 displayed messages and 100 diagnostic errors/events each; not a complete lifetime archive.',conversation:messages.slice(-24).map(({role,content,provider})=>({role,content,provider})),lastProvenance:provenance??null,diagnostics:journal.snapshot(),environment:{secureContext:!!scope.isSecureContext,crossOriginIsolated:!!scope.crossOriginIsolated,logicalCores:scope.navigator?.hardwareConcurrency??null,browserReportedMemoryGB:scope.navigator?.deviceMemory??null}};
 }
-export function mountSessionLogs({state,save,render,tone,retry}){
+export function mountSessionLogs({state,save,render,tone,setBusy,readLimits,retry}){
  const $=id=>document.getElementById(id),j=createJournal(localStorage),clear=$('clearChat');
  const add=(id,label,handler)=>{const b=document.createElement('button');b.id=id;b.type='button';b.textContent=label;b.onclick=handler;clear.parentElement.after(b)};
+ // Opt-in probe uses the selected model without changing conversation memory.
+ const panel=document.createElement('details');panel.className='card';panel.innerHTML='<summary>Math reasoning evidence</summary><p>Run a fresh randomized multi-step arithmetic problem. Checks the answer and reported intermediate values separately. Does not establish consciousness or reveal private internal reasoning.</p>';
+ const run=document.createElement('button');run.id='runMathProbe';run.type='button';run.textContent='Run math probe';
+ const output=document.createElement('pre');output.className='small';output.style.whiteSpace='pre-wrap';output.style.overflowWrap='anywhere';output.setAttribute('role','status');output.textContent='No probe run.';
+ let active=null;
+ run.onclick=async()=>{
+  if(active){active.cancel?.();return}
+  if(state.busy||state.provider?.busy){output.textContent='Finish the current request first.';return}
+  if(!state.provider){output.textContent='Load or connect a model first.';return}
+  const provider=state.provider;active=provider;setBusy(true);run.textContent='Cancel math probe';output.textContent='Running fresh-context probe…';
+  const requestId='math-'+(crypto.randomUUID?.()??Date.now());
+  j.begin({requestId,model:provider.provenance?.().modelId??'selected'});
+  try{
+   const {runMathProbe}=await import('./math-probe.mjs');
+   const prefs=readLimits?.()??{};
+   const report=await runMathProbe({provider,requestId,inputTokens:prefs.inputTokens??1024,outputTokens:prefs.outputTokens??256});
+   j.event('math-probe',report);
+   const s=report.score;
+   output.textContent=report.challenge.prompt+'\n\n'+(s?'Answer: '+(s.answerCorrect?'PASS':'FAIL')+' | Reported steps: '+(s.allStepsCorrect?'PASS':'FAIL')+'\n'+JSON.stringify(s.checks)+'\nDivision identity: '+s.divisionIdentity:'No scored result: '+report.status)+'\n\nExpected: '+JSON.stringify(report.challenge.expected)+'\n\nModel output:\n'+report.raw+'\n\nNot a consciousness measure.';
+  }catch(e){j.error('math-probe',e?.message??e);output.textContent='Probe error: '+(e?.message??e)}
+  finally{j.end();active=null;run.textContent='Run math probe';setBusy(false)}
+ };
+ panel.append(run,output);clear.parentElement.after(panel);
  add('exportSession','Export conversation + error logs',()=>{const report=buildSessionExport(j,state.messages,state.lastProvenance);const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='conscios-session-log.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)});
  add('clearDiagnostics','Clear diagnostic logs',()=>{if(!state.busy&&confirm('Delete locally retained diagnostic errors and events?'))j.clearAll()});
  add('retryUnfinished','Retry unfinished message',()=>{if(state.busy)return;if(state.messages.at(-1)?.role!=='user')return alert('No unfinished user message.');if(!state.provider)return alert('Load the selected model first.');if(confirm('Retry the retained user message with the current resource settings?'))retry()});
