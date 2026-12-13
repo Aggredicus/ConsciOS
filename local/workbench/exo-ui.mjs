@@ -32,20 +32,20 @@ export function mountExoLibrary({provider,capabilities,onSelect=()=>{}}={}){
   };
   const renderModels=()=>{
     const query=(filter.value||'').trim().toLowerCase(),selected=provider.modelId;
-    const rows=catalog.filter(model=>!query||model.id.toLowerCase().includes(query)||model.family?.toLowerCase().includes(query)).slice(0,250);
-    select.innerHTML='';
+    const rows=catalog.filter(model=>model.id===selected||!query||model.id.toLowerCase().includes(query)||String(model.family??'').toLowerCase().includes(query));
+    select.innerHTML='<option value="">Choose a model explicitly</option>';
     if(!rows.length){select.innerHTML='<option value="">No matching models</option>';select.disabled=true;return}
     select.disabled=false;
     for(const model of rows){const option=document.createElement('option');option.value=model.id;option.textContent=modelText(model);select.append(option)}
     if(selected&&rows.some(model=>model.id===selected))select.value=selected;
-    else if(rows[0]){select.value=rows[0].id;provider.setModel(rows[0].id)}
+    else select.value='';
   };
   const modelInfo=()=>{
     const model=catalog.find(item=>item.id===select.value);if(!model)return '';
     return [model.family,model.quantization,model.contextLength?`${model.contextLength.toLocaleString()} ctx`:'',model.supportsTensor?'tensor-capable':'',model.downloaded?'downloaded':'downloads on launch'].filter(Boolean).join(' · ');
   };
-  const choose=()=>{if(select.value){provider.setModel(select.value);placement.textContent=modelInfo()||select.value;onSelect(select.value)}};
-  filter.addEventListener('input',()=>{renderModels();choose()});
+  const choose=()=>{if(select.value){try{provider.setModel(select.value);placement.textContent=modelInfo()||select.value;onSelect(select.value)}catch(e){placement.textContent=e.message;select.value=provider.modelId||''}}};
+  filter.addEventListener('input',renderModels);
   select.addEventListener('change',choose);
   previewButton.addEventListener('click',async()=>{
     if(!select.value)return;previewButton.disabled=true;placement.textContent='Computing placements…';
@@ -54,7 +54,7 @@ export function mountExoLibrary({provider,capabilities,onSelect=()=>{}}={}){
     finally{previewButton.disabled=false}
   });
   poolButton.addEventListener('click',async()=>{
-    if(!select.value)return;poolButton.disabled=true;placement.textContent='Testing pooled placement…';
+    if(!select.value||provider.busy)return;if(!confirm('Launch a pooled model instance and run a benchmark on the connected exo cluster? This may allocate memory or download model weights.'))return;poolButton.disabled=true;placement.textContent='Testing pooled placement…';
     try{
       const result=await provider.testPooling(select.value);
       if(result.status==='needs-second-worker')placement.textContent=`${result.nodeCount} exo worker detected. Add a second worker for compute pooling.`;
