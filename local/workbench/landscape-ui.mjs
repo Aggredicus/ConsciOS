@@ -1,3 +1,4 @@
+import {mountSelfEvidence} from './self-evidence.mjs';
 const OWNER='Aggredicus';
 import {api,fetchPublicRepositories} from './repository-pagination.mjs';
 const fmt=d=>d?new Date(d).toLocaleDateString():'—';
@@ -68,5 +69,6 @@ export async function mountLandscape(root){
     try{const a=JSON.parse(await file.text());if(scan!==state.scan)return;if(!Array.isArray(a.nodes)&&!Array.isArray(a.repositories))throw new Error('Expected Development Landscape or codebase graph JSON');state.artifact=a;state.repos=repoRowsFromArtifact(a);state.selected=state.repos.find(r=>r.role==='self'||r.id==='repository:self')||state.repos[0]||null;renderRepos();renderMetrics();resize();tone(`Loaded ${state.repos.length} repositories from ${file.name}.`,'ok');if(state.selected)selectRepo(state.selected)}catch(error){if(scan===state.scan)tone(`Could not load JSON: ${error.message}`,'bad')}
   }
   canvas.addEventListener('click',e=>{const r=canvas.getBoundingClientRect(),d=canvas.width/r.width,x=(e.clientX-r.left)*d,y=(e.clientY-r.top)*d,hit=state.points.reduce((best,p)=>{const dist=Math.hypot(p.x-x,p.y-y);return dist<(best?.dist??18*d)?{p,dist}:best},null);if(hit)selectRepo(hit.p.r)});
+  mountSelfEvidence(root,()=>state);
   $('landRefresh').onclick=loadGitHub;$('landFile').onchange=e=>loadFile(e.target.files?.[0]);window.addEventListener('resize',resize,{passive:true});await loadGitHub();
 }
