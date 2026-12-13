@@ -16,7 +16,7 @@ else{
  const url=new URL(q.url,'http://localhost'),json=(status,value)=>{s.writeHead(status,{'Content-Type':'application/json'});s.end(JSON.stringify(value))};
  if(url.pathname==='/state')return offline?json(503,{error:'controlled offline'}):json(200,{nodes:{fixture:{id:'fixture'}},instances:{},nodeIdentities:{}});
  if(url.pathname==='/v1/models')return json(200,{data:[{id:model},{id:second}]});
- if(url.pathname==='/v1/devices-on-other-versions')return json(200,{devices:[{reason:'version_mismatch',version:'fixture'}]});
+ if(url.pathname==='/v1/devices-on-other-versions')return json(200,{wireVersion:7,buildId:'fixture-build',devices:[{reason:'build',addresses:['fixture-address']}]});
  if(url.pathname.includes('/chat/completions')){chatRequests++;return json(500,{error:'unexpected generation'})}
  const files={'/exo-runtime.mjs':'local/workbench/exo-runtime.mjs','/exo-ui.mjs':'local/workbench/exo-ui.mjs','/exo-format.mjs':'local/workbench/exo-format.mjs','/runtime/models/exo-provider.mjs':'runtime/models/exo-provider.mjs','/runtime/models/inference-provider.mjs':'runtime/models/inference-provider.mjs','/runtime/models/validation.mjs':'runtime/models/validation.mjs','/resource-settings.mjs':'local/workbench/resource-settings.mjs','/conversation-input.mjs':'local/workbench/conversation-input.mjs','/session-logs.mjs':'local/workbench/session-logs.mjs','/model-catalog.mjs':'local/workbench/model-catalog.mjs','/runtime/models/compact-models.mjs':'runtime/models/compact-models.mjs','/runtime/models/gguf-models.mjs':'runtime/models/gguf-models.mjs','/runtime/models/model-manifest-validation.mjs':'runtime/models/model-manifest-validation.mjs'};if(files[q.url]){s.writeHead(200,{'Content-Type':'text/javascript'});return s.end(readFileSync(files[q.url]))}if(!q.url.startsWith('/?'))return s.writeHead(404).end();s.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});s.end(fixture)});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -48,6 +48,7 @@ else{
   }
   await evaluate("(()=>{tab('runtime');document.getElementById('chooseExo').click();document.getElementById('exoEndpoint').value=location.origin;document.getElementById('connectExo').click()})()");
   await until(()=>evaluate("!state.busy&&!!state.exoProvider"));
+  assert.match(await evaluate("document.getElementById('exoStatus').textContent"),/1 incompatible device/);
   await evaluate("(()=>{const el=document.getElementById('exoModel');el.value="+JSON.stringify(model)+";el.dispatchEvent(new Event('change'))})()");
   assert.equal(await evaluate("state.provider===state.exoProvider&&state.provider.modelId"),model);
   offline=true;
