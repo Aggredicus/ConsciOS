@@ -1,4 +1,4 @@
-import {fitConversationBudget} from './conversation-budget.mjs';
+import {fitOptionalEvidence} from './conversation-budget.mjs';
 import {assertValidModelManifest} from './model-manifest-validation.mjs';
 
 export const TRANSFORMERS_JS_VERSION='4.3.0';
@@ -63,7 +63,7 @@ export class BrowserTransformersHost {
 
   cancel(){this.cancelRequested=true}
 
-  async generate({userText,messages:providedMessages=null,contextManifest=[],maxNewTokens=this.manifest.defaultMaxNewTokens,onText=()=>{},doSample=false,measureBoundary=true,maxInputTokens=null}={}){
+  async generate({userText,messages:providedMessages=null,contextManifest=[],maxNewTokens=this.manifest.defaultMaxNewTokens,onText=()=>{},doSample=false,measureBoundary=true,maxInputTokens=null,optionalReference=null}={}){
     if(providedMessages!==null&&!Array.isArray(providedMessages))throw new TypeError('messages must be an array');
     if(!this.generator)await this.load();
     if(providedMessages===null&&(typeof userText!=='string'||!userText.trim()))throw new TypeError('userText is required');
@@ -78,9 +78,9 @@ export class BrowserTransformersHost {
     this.cancelRequested=false;
     let contextBudget=null;
     if(maxInputTokens!==null){
-      const fit=await fitConversationBudget(this.generator.tokenizer,messages,maxInputTokens);
+      const fit=await fitOptionalEvidence(this.generator.tokenizer,messages,maxInputTokens,optionalReference);
       messages=fit.messages;
-      contextBudget={inputTokens:fit.inputTokens,omittedMessages:fit.omittedMessages,maxInputTokens:fit.maxInputTokens};
+      contextBudget={inputTokens:fit.inputTokens,omittedMessages:fit.omittedMessages,maxInputTokens:fit.maxInputTokens,optionalEvidence:fit.optionalEvidence};
     }
     let inputHash=null,renderedPrompt=null,inputTokenCount=null,renderedPromptHash=null;
     if(measureBoundary){
