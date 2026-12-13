@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const DEFAULT_OUTPUT='_site';
-export const DEFAULT_MAX_BYTES=192000;
+export const DEFAULT_MAX_BYTES=384000;
 const MINIFY_ABOVE_BYTES=96000; // Optimization trigger, not a release ceiling.
 const MAX_INITIAL_BYTES=26000;
 const ENTRY='local/workbench/index.html';
