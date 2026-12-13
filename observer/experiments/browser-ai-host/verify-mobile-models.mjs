@@ -29,3 +29,5 @@ await import('./verify-mobile-layout.mjs');
 // Actual model test must execute the published weights, not a fixture. One CI probe
 // keeps the normal runner resource budget bounded; use --all for full hardware matrix.
 if(process.env.GITHUB_ACTIONS==='true')await import('./e2e-model-matrix.mjs');
+
+await import('./verify-recovery-logs.mjs');
