@@ -31,7 +31,7 @@ state.busy=value;$('exoEndpoint').disabled=value;$('loadBrowser').disabled=value
 $('messages').setAttribute('aria-busy',String(value));
 }
 let landscapeMounted=false;
-function ensureLandscape(){if(landscapeMounted)return;landscapeMounted=true;import('./landscape-ui.mjs').then(m=>m.mountLandscape($('landscapeMount'))).catch(e=>{landscapeMounted=false;$('landscapeMount').textContent='Landscape error: '+(e?.message||e)})}
+function ensureLandscape(){if(landscapeMounted)return;landscapeMounted=true;import('./landscape-ui.mjs').then(m=>m.mountLandscape($('landscapeMount'),repos=>{state.publicRepos=repos})).catch(e=>{landscapeMounted=false;$('landscapeMount').textContent='Landscape error: '+(e?.message||e)})}
 function tab(name){
 document.querySelectorAll('.tab').forEach(button=>{const selected=button.dataset.tab===name;button.setAttribute('aria-selected',String(selected));button.tabIndex=selected?0:-1});
 $('chatView').classList.toggle('active',name==='chat');$('runtimeView').classList.toggle('active',name==='runtime');$('landscapeView').classList.toggle('active',name==='landscape');
