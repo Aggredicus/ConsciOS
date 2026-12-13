@@ -3,7 +3,7 @@ const enc=new TextEncoder(),size=x=>enc.encode(x).length;
 const sha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x);
 const validPart=x=>/^[\w. @()+-]+$/.test(x)&&x!=='.'&&x!=='..';
 let readState,approval,file;
-const json=x=>JSON.stringify(x).replace(/[<>\[\]]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
+const json=x=>JSON.stringify(x).replace(/"(?:\\.|[^"\\])*"/g,s=>s.replace(/[<>\[\]]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));
 const words=x=>new Set(String(x).toLowerCase().match(/[a-z0-9]{3,}/g)?.slice(0,80)||[]);
 const score=(q,x)=>[...words(x)].filter(w=>q.has(w)).length;
 export function publicRepo(r){return r?.private===false&&typeof r.full_name==='string'&&/^[\w.-]+\/[\w.-]+$/.test(r.full_name)&&r.full_name.split('/').every(validPart)}
