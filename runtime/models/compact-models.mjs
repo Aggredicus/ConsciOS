@@ -22,7 +22,7 @@ export const COMPACT_MODELS=Object.freeze([
   ,Object.freeze({
     id:'qwen2.5-1.5b-instruct',label:'Qwen2.5 1.5B Instruct',
     task:'text-generation',source:'hub',model:'onnx-community/Qwen2.5-1.5B-Instruct',
-    revision:'9f9c976',webgpuDtype:'q4f16',wasmDtype:'q4',
+    revision:'9f9c976052bfb08a20793f0c3013563dc095c966',webgpuDtype:'q4f16',wasmDtype:'q4',
     maxContextTokens:32768,defaultMaxNewTokens:256,remoteDownloadAllowed:true,
     approximatePrimaryWeightMB:{webgpu:1220,wasm:1790},experimentalMobile:true,
     provenance:{library:'@huggingface/transformers',libraryVersion:'4.3.0',format:'ONNX'},
