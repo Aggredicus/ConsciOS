@@ -37,7 +37,15 @@ export const COMPACT_MODELS=Object.freeze([
     provenance:{library:'@huggingface/transformers',libraryVersion:'4.3.0',format:'ONNX'},
     license:{name:'Apache-2.0 (upstream)',modelFamily:'Qwen3',url:'https://huggingface.co/Qwen/Qwen3-1.7B'}
   })
-
+,Object.freeze({
+    id:'qwen3-4b-instruct-2507',label:'Qwen3 4B Instruct (2507)',
+    task:'text-generation',source:'hub',model:'onnx-community/Qwen3-4B-Instruct-2507-ONNX',
+    revision:'41a4dd4d147229f83043afb98a4d4c803b8bfcbb',webgpuDtype:'q4f16',wasmDtype:'q4',
+    maxContextTokens:40960,defaultMaxNewTokens:256,remoteDownloadAllowed:true,
+    approximatePrimaryWeightMB:{webgpu:2886,wasm:3971},experimentalMobile:true,
+    provenance:{library:'@huggingface/transformers',libraryVersion:'4.3.0',format:'ONNX'},
+    license:{name:'Apache-2.0 (upstream)',modelFamily:'Qwen3',url:'https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507'}
+  })
 ]);
 for(const model of COMPACT_MODELS)assertValidModelManifest(model);
 export const getCompactModel=id=>COMPACT_MODELS.find(model=>model.id===id)||null;
