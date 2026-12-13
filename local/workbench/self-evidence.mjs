@@ -1,9 +1,10 @@
 // Public, operator-selected evidence only. Never a tool or authority channel.
 import {searchLandscape,landscapeNeighborhood} from '../../runtime/models/development-landscape-query.mjs';
+import {parseEvidencePacket,selectDevelopmentEvidence,EVIDENCE_MAX_BYTES} from '../../runtime/models/development-evidence-packet.mjs';
 const enc=new TextEncoder(),size=x=>enc.encode(x).length;
 const sha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x);
 const validPart=x=>/^[\w. @()+-]+$/.test(x)&&x!=='.'&&x!=='..';
-let readState,approval,file;
+let readState,approval,file,packet;
 const json=x=>JSON.stringify(x).replace(/"(?:\\.|[^"\\])*"/g,s=>s.replace(/[<>\[\]]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));
 const words=x=>new Set(String(x).toLowerCase().match(/[a-z0-9]{3,}/g)?.slice(0,80)||[]);
 const score=(q,x)=>[...words(x)].filter(w=>q.has(w)).length;
@@ -70,7 +71,8 @@ function graphEvidence(g,prompt){
 export function referenceForChat(state,prompt,limit){
  const s=readState?.(),allowed=state.providerKind==='browser'&&s&&approval?.repos===s.repos&&approval?.scan===s.scan&&approval?.artifact===s.artifact;
  const selfQuery=/\b(self|repository|repositories|github|landscape|conscios|code|architecture|capabilities|improv\w*|goals?)\b/i.test(prompt);
- if(!allowed&&!selfQuery)return '';
+ const packetRows=state.providerKind==='browser'&&packet?selectDevelopmentEvidence(packet,prompt):[];
+ if(!allowed&&!selfQuery&&!packetRows.length)return '';
  const data={app:'ConsciOS',tabs:['Chat','Runtime','Landscape'],provider:state.providerKind??null,model:String(state.provider?.provenance?.()?.modelId??'').slice(0,130),scope:'Read-only reference. No tool execution, file writes or autonomous repository access. No demonstrated consciousness.'};
  if(allowed&&approval.graph){
   data.graph=graphEvidence(approval.graph,prompt);
@@ -86,14 +88,25 @@ export function referenceForChat(state,prompt,limit){
   if(size(json(data))>limit&&data.source)delete data.source;
   data.omittedRepositories=rows.length-data.repositories.length;
  }
+ if(packetRows.length){
+  // Prefer task-relevant tool results, while retaining the existing graph/source path if space permits.
+  data.development={sourceCommit:packet.sourceCommit,checksum:packet.evidenceSha256,trust:'reviewed by operator for sharing; tool results not independently authenticated',rows:packetRows.slice(),partial:true};
+  while(data.development.rows.length>1&&size(json(data))>limit)data.development.rows.pop();
+  if(size(json(data))>limit&&data.graph)delete data.graph;
+  if(size(json(data))>limit&&data.repositories)delete data.repositories;
+  if(size(json(data))>limit&&data.source)delete data.source;
+  if(size(json(data))>limit){const row=data.development.rows[0];while(row.summary.length>80&&size(json(data))>limit)row.summary=row.summary.slice(0,Math.max(80,row.summary.length-80));}
+  if(size(json(data))>limit)delete data.development;
+ }
  const ref=json(data);return size(ref)<=limit?ref:''
 }
 export function mountSelfEvidence(root,read){
  readState=read;const el=root.ownerDocument.createElement('details');el.className='card';
- el.innerHTML='<summary>Chat self & repository evidence</summary><p>Public inventory, selected source, or a public collector graph for browser models. Review the snapshot before enabling; replies and exports can retain excerpts. Private or unknown-visibility graphs are excluded.</p><button type="button">Enable current public snapshot</button> <button type="button">Disable</button><p>Read selected repository file at its current default tip or an exact historical commit.</p><input aria-label="Source path" value="README.md"><input aria-label="Historical commit SHA" placeholder="Commit SHA (optional)" maxlength="40"><button type="button">Read source</button><p role="status"></p>';
- const [enable,disable,load]=el.querySelectorAll('button'),path=el.querySelector('input'),commitField=el.querySelector('[aria-label="Historical commit SHA"]'),status=el.querySelector('[role=status]');let epoch=0;
+ el.innerHTML='<summary>Chat self & repository evidence</summary><p>Public inventory, selected source, or a public collector graph for browser models. Review the snapshot before enabling; replies and exports can retain excerpts. Private or unknown-visibility graphs are excluded.</p><button type="button">Enable current public snapshot</button> <button type="button">Disable</button><p>Read selected repository file at its current default tip or an exact historical commit.</p><input aria-label="Source path" value="README.md"><input aria-label="Historical commit SHA" placeholder="Commit SHA (optional)" maxlength="40"><button type="button">Read source</button><p>Import a reviewed development evidence packet (public data only). Historical deltas, documentation, future projections, goal outcomes, engineering and governance. Local browser model only; replies may retain excerpts and later be sent with conversation history. </p><input type="file" accept=".json,application/json" aria-label="Development evidence packet"><p role="status"></p>';
+ const [enable,disable,load]=el.querySelectorAll('button'),path=el.querySelector('input'),commitField=el.querySelector('[aria-label="Historical commit SHA"]'),packetField=el.querySelector('[aria-label="Development evidence packet"]'),status=el.querySelector('[role=status]');let epoch=0,packetEpoch=0;
  enable.onclick=()=>{const s=read();epoch++;file=null;approval=null;const graph=s.artifact?publicGraph(s.artifact):null;if((s.artifact&&!graph)||!s.repos.length){status.textContent='Load public GitHub inventory or a canonical public collector graph first.';return}approval={repos:s.repos,scan:s.scan,artifact:s.artifact,graph};status.textContent='Enabled for this snapshot. New scans require approval.'};
- disable.onclick=()=>{epoch++;approval=file=null;status.textContent='Disabled; previous replies remain.'};
+ disable.onclick=()=>{epoch++;packetEpoch++;packet=null;if(packetField)packetField.value='';approval=file=null;status.textContent='Disabled; previous replies remain.'};
  load.onclick=async()=>{const s=read(),selection=s.selected,scan=s.scan,repos=s.repos,t=++epoch;file=null;if(s.artifact||approval?.repos!==s.repos||approval?.scan!==s.scan){status.textContent='Enable the current snapshot first.';return}load.disabled=true;try{const source=await readSource(selection,path.value,github,commitField.value.trim());if(epoch===t&&read().selected===selection&&read().scan===scan&&read().repos===repos&&approval?.scan===scan&&approval?.repos===repos){file={selection,scan,source};status.textContent=source.path+' @ '+source.commit.slice(0,12)+' ready for chat.'}}catch(e){if(epoch===t)status.textContent=e.message}finally{load.disabled=false}};
+ if(packetField)packetField.onchange=async()=>{const t=++packetEpoch;packet=null;const selected=packetField.files?.[0];if(!selected)return;try{if(selected.size>EVIDENCE_MAX_BYTES)throw Error('Evidence packet too large');const candidate=await parseEvidencePacket(await selected.text());if(t!==packetEpoch)return;const ok=globalThis.confirm('Share this reviewed public evidence packet ('+candidate.rows.length+' records) with local browser chat? Only include data you are willing to retain in replies and exports.');if(t!==packetEpoch||!ok)return;packet=candidate;status.textContent='Development evidence ready: '+candidate.rows.length+' records @ '+candidate.sourceCommit.slice(0,12)}catch(e){if(t===packetEpoch)status.textContent=e.message}};
  root.prepend(el)
 }
