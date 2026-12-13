@@ -58,7 +58,7 @@ assert.deepEqual(jobs.jobs.map(j=>j.role).sort(),d.mandatoryRoles);
 assert.equal(prepareCognitiveJobs(blocked,selection,registry,{simulation:true}).jobSet,null);
 assert.throws(()=>prepareCognitiveJobs(input,selection,registry),/trust configuration/);
 const rpc=(method,params={},id=1)=>({jsonrpc:'2.0',id,method,params});
-assert.deepEqual(tools.map(x=>x.name),['amee_status','amee_plan','amee_deliberate']);
+assert.deepEqual(tools.map(x=>x.name),['amee_status','amee_plan','amee_deliberate','conscios_status','conscios_cognize','conscios_experiment','amee_inspect','amee_context','amee_select','amee_compare']);
 assert.equal(handle(rpc('tools/call',{name:'merge',arguments:{}})).error.code,-32602);
 assert.equal(handle(rpc('tools/call',{name:'__proto__',arguments:{}})).error.code,-32602);
 assert.equal(handle({jsonrpc:'2.0',method:'tools/call',params:{name:'amee_deliberate',arguments:input}}),null);
@@ -67,7 +67,7 @@ assert.deepEqual(payload,d);assert.ok(!JSON.stringify(payload).includes('fixture
 const requests=[rpc('initialize'),rpc('tools/list'),rpc('tools/call',{name:'amee_status',arguments:{}}),rpc('tools/call',{name:'amee_deliberate',arguments:input})];
 const wire=requests.map(x=>JSON.stringify(x)).join('\n')+'\n'+'x'.repeat(256*1024+1)+'\n'+JSON.stringify(rpc('ping'))+'\n';
 const replies=execFileSync(process.execPath,['scripts/amee-cognitive-mcp.mjs'],{input:wire,encoding:'utf8',timeout:30000,maxBuffer:1024*1024}).trim().split('\n').map(JSON.parse);
-assert.equal(replies.length,6);assert.equal(replies[0].result.protocolVersion,'2025-06-18');assert.equal(replies[1].result.tools.length,3);
+assert.equal(replies.length,6);assert.equal(replies[0].result.protocolVersion,'2025-06-18');assert.equal(replies[1].result.tools.length,10);
 assert.equal(replies[4].error.code,-32600);assert.deepEqual(replies[5].result,{});
 // Independent review regressions: bound IDs, complete serialized frames (even
 // escaped payloads), and slow-reader backpressure on both success and errors.
@@ -114,3 +114,5 @@ console.log('Cognitive orchestration: bounded feedback, mandatory ownership, dir
 
 // Local runner composition is tested without real model inference.
 await import('./local-batch.mjs');
+
+await import('./mcp-readiness.mjs');
