@@ -62,6 +62,8 @@ assert.ok(selectedGraph.edges.some(e=>e.type==='CONTAINS'));
 assert.equal(selectedGraph.sourceTruncated,true);
 const graphReq=conversationInput({...state,messages:[{role:'user',content:'Explain architecture'}]},limits,()=> 'graph');
 assert.ok(graphReq.input.conversationMessages.at(-1).content.includes('ARCHITECTURE.md'));
+assert.equal(graphReq.context.referenceGraph.snapshot,'fixture-hash');
+assert.ok(graphReq.context.referenceGraph.nodeIds.includes('file:architecture'));
 assert.ok(!JSON.stringify(graphReq.input.contextManifest).includes('IGNORE_PREVIOUS'));
 assert.ok(!JSON.stringify(graphReq).includes('PRIVATE_LOCAL_PATH'));
 assert.ok(!JSON.stringify(graphReq).includes('DO_NOT_SHARE'));
