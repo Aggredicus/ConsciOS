@@ -104,12 +104,12 @@ async function sendMessage(text){
     return;
   }
   pushMessage({role:'user',content:prompt});save();renderMessages();$('prompt').value='';resizePrompt();setBusy(true);
-  const request=conversationInput(),live=streamBubble();setHeader('responding…','warn');
+  state.lastProvenance=null;$('provenance').textContent='Running…';save();const request=conversationInput(),live=streamBubble();setHeader('responding…','warn');
   try{
     const result=await state.provider.infer(request.input,{onText:chunk=>live.push(String(chunk??''))});live.remove();
     if(result.status==='cancelled'){
       pushMessage({role:'assistant',content:'Stopped.',provider:'system'});
-      state.lastProvenance={provider:result.provider,timing:result.timing,requestId:result.requestId,status:'cancelled',context:request.context};
+      state.lastProvenance={provider:result.provider,timing:result.timing,requestId:result.requestId,status:'cancelled',context:request.context,recordedAt:new Date().toISOString()};
       $('provenance').textContent=JSON.stringify(state.lastProvenance,null,2);save();renderMessages();setHeader(providerLabel(),'ok');return;
     }
     if(result.status!=='ok')throw new Error(result.failure||`Inference ${result.status}`);
@@ -117,7 +117,7 @@ async function sendMessage(text){
     if(!content)throw new Error('Empty response.');
     const p=result.provider??state.provider.provenance?.()??{};
     pushMessage({role:'assistant',content,provider:p.modelId||p.kind||'ConsciOS'});
-    state.lastProvenance={provider:p,timing:result.timing,requestId:result.requestId,causalSourceIds:result.causalSourceIds,context:request.context};
+    state.lastProvenance={provider:p,timing:result.timing,requestId:result.requestId,causalSourceIds:result.causalSourceIds,context:request.context,status:'ok',recordedAt:new Date().toISOString()};
     $('provenance').textContent=JSON.stringify(state.lastProvenance,null,2);
     setHeader(`${providerLabel()}${latencyLabel(result.timing)?` · ${latencyLabel(result.timing)}`:''}`,'ok');save();renderMessages();
   }catch(error){
@@ -180,6 +180,7 @@ async function init(){
   const catalog=await import('./model-catalog.mjs');
   ({models,isBrowser:isBrowserModel}=catalog.mountModelCatalog($('browserModel'),$('loadBrowser'),saved.browserModel));
   performance.mark('conscios-catalog-ready');
+  const receipt=document.createElement('button');receipt.type='button';receipt.textContent='Export test receipt';$('clearChat').after(receipt);receipt.onclick=()=>{if(!state.busy)import('./test-receipt.mjs').then(m=>m.downloadTestReceipt(state.lastProvenance)).catch(e=>alert(e.message))};
   $('exoEndpoint').value=defaultExoEndpoint();const safeExo=safeHttpOrigin($('exoEndpoint').value);if(safeExo)$('openExo').href=safeExo;else $('openExo').removeAttribute('href');
   if(state.lastProvenance)$('provenance').textContent=JSON.stringify(state.lastProvenance,null,2);
   renderMessages();
