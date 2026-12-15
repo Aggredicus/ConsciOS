@@ -40,3 +40,9 @@ console.log('AMEE ownership, sparse activation, deterministic routing, and negat
 
 // Run the adaptive selection laboratory through the existing AMEE CI entrypoint.
 await import('../amee-experts/verify.mjs');
+
+// Exercise the proposal-only control plane through existing role-aware CI.
+await import('../control-plane/verify.mjs');
+
+// Preserve the existing tests and exercise cognitive orchestration in role-aware CI.
+await import('../cognitive-orchestration/verify.mjs');
