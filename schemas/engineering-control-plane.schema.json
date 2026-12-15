@@ -1,0 +1,636 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ConsciOS engineering control plane v0.11",
+  "description": "Select the $defs contract matching the operation and direction. Runtime additionally enforces pinned checkout, ownership, cross-record pairing and evidence classification.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/statusRequest"
+    },
+    {
+      "$ref": "#/$defs/planRequest"
+    },
+    {
+      "$ref": "#/$defs/compareRequest"
+    },
+    {
+      "$ref": "#/$defs/statusResponse"
+    },
+    {
+      "$ref": "#/$defs/planResponse"
+    },
+    {
+      "$ref": "#/$defs/compareResponse"
+    }
+  ],
+  "$defs": {
+    "permissions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "execute": {
+          "const": false
+        },
+        "dispatch": {
+          "const": false
+        },
+        "write": {
+          "const": false
+        },
+        "merge": {
+          "const": false
+        },
+        "expandContext": {
+          "const": false
+        },
+        "benchmarkAdmission": {
+          "const": false
+        }
+      },
+      "required": [
+        "execute",
+        "dispatch",
+        "write",
+        "merge",
+        "expandContext",
+        "benchmarkAdmission"
+      ]
+    },
+    "statusRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    },
+    "planRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sourceCommit": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "request": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048,
+              "pattern": "\\S"
+            },
+            "originRole": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "\\S"
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "\\S"
+              },
+              "minItems": 1,
+              "maxItems": 64
+            },
+            "skills": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "\\S"
+              },
+              "minItems": 0,
+              "maxItems": 32
+            },
+            "maxExperts": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 14
+            },
+            "integrationOwners": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "\\S"
+              }
+            }
+          },
+          "required": [
+            "task",
+            "originRole",
+            "paths"
+          ]
+        }
+      },
+      "required": [
+        "sourceCommit",
+        "request"
+      ]
+    },
+    "suite": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "\\S"
+        },
+        "sourceCommit": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "taskIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "minItems": 1,
+          "maxItems": 128,
+          "uniqueItems": true
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "A",
+              "B",
+              "C",
+              "D",
+              "E"
+            ]
+          },
+          "minItems": 2,
+          "maxItems": 5,
+          "uniqueItems": true,
+          "contains": {
+            "const": "A"
+          }
+        },
+        "protocolSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "id",
+        "sourceCommit",
+        "taskIds",
+        "conditions",
+        "protocolSha256"
+      ]
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "\\S"
+        },
+        "condition": {
+          "enum": [
+            "A",
+            "B",
+            "C",
+            "D",
+            "E"
+          ]
+        },
+        "outcome": {
+          "enum": [
+            "pass",
+            "fail",
+            "blocked"
+          ]
+        },
+        "securityRegression": {
+          "type": "boolean"
+        },
+        "elapsedMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "humanInterventions": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "artifactSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "kind": {
+          "enum": [
+            "fixture",
+            "reported"
+          ]
+        }
+      },
+      "required": [
+        "taskId",
+        "condition",
+        "outcome",
+        "securityRegression",
+        "elapsedMs",
+        "tokens",
+        "humanInterventions",
+        "artifactSha256",
+        "kind"
+      ]
+    },
+    "compareRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "suite": {
+          "$ref": "#/$defs/suite"
+        },
+        "observations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/observation"
+          },
+          "minItems": 2,
+          "maxItems": 640
+        }
+      },
+      "required": [
+        "suite",
+        "observations"
+      ]
+    },
+    "statusResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "0.11.0"
+        },
+        "sourceCommit": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "permissions": {
+          "$ref": "#/$defs/permissions"
+        },
+        "humanMergeRequired": {
+          "const": true
+        },
+        "kind": {
+          "const": "conscios-control-status"
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dirty": {
+          "type": "boolean"
+        },
+        "operations": {
+          "const": [
+            "status",
+            "plan",
+            "compare"
+          ]
+        },
+        "authority": {
+          "const": "proposal-only"
+        }
+      },
+      "required": [
+        "version",
+        "sourceCommit",
+        "permissions",
+        "humanMergeRequired",
+        "kind",
+        "branch",
+        "dirty",
+        "operations",
+        "authority"
+      ]
+    },
+    "planResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "0.11.0"
+        },
+        "sourceCommit": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "permissions": {
+          "$ref": "#/$defs/permissions"
+        },
+        "humanMergeRequired": {
+          "const": true
+        },
+        "kind": {
+          "const": "conscios-control-plan"
+        },
+        "authority": {
+          "const": "proposal-only"
+        },
+        "policyHashes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "plan": {
+          "type": "object",
+          "required": [
+            "status",
+            "authority",
+            "permissions",
+            "review",
+            "activation"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "planned",
+                "blocked"
+              ]
+            },
+            "authority": {
+              "const": "proposal-only"
+            },
+            "permissions": {
+              "type": "object",
+              "properties": {
+                "execute": {
+                  "const": false
+                },
+                "write": {
+                  "const": false
+                },
+                "merge": {
+                  "const": false
+                },
+                "expandContext": {
+                  "const": false
+                }
+              },
+              "required": [
+                "execute",
+                "write",
+                "merge",
+                "expandContext"
+              ]
+            }
+          }
+        },
+        "contexts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "role": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "\\S"
+              },
+              "assignedPaths": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "pattern": "\\S"
+                },
+                "minItems": 1,
+                "maxItems": 64
+              },
+              "contextId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512,
+                "pattern": "\\S"
+              },
+              "fileCount": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "role",
+              "assignedPaths",
+              "contextId",
+              "fileCount"
+            ]
+          }
+        },
+        "independentReviewRequired": {
+          "const": true
+        }
+      },
+      "required": [
+        "version",
+        "sourceCommit",
+        "permissions",
+        "humanMergeRequired",
+        "kind",
+        "authority",
+        "policyHashes",
+        "plan",
+        "contexts",
+        "independentReviewRequired"
+      ]
+    },
+    "metricDelta": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pairedCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "meanDelta": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "pairedCount",
+        "meanDelta"
+      ]
+    },
+    "comparison": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "condition": {
+          "enum": [
+            "B",
+            "C",
+            "D",
+            "E"
+          ]
+        },
+        "pairs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "completedPairs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "baselinePassed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "candidatePassed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "improvements": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "regressions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "candidateSecurityRegressions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "baselineSecurityRegressions": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "blockedPairs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "elapsedMs": {
+          "$ref": "#/$defs/metricDelta"
+        },
+        "tokens": {
+          "$ref": "#/$defs/metricDelta"
+        },
+        "humanInterventions": {
+          "$ref": "#/$defs/metricDelta"
+        }
+      },
+      "required": [
+        "condition",
+        "pairs",
+        "completedPairs",
+        "baselinePassed",
+        "candidatePassed",
+        "improvements",
+        "regressions",
+        "candidateSecurityRegressions",
+        "baselineSecurityRegressions",
+        "blockedPairs",
+        "elapsedMs",
+        "tokens",
+        "humanInterventions"
+      ]
+    },
+    "compareResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "const": "0.11.0"
+        },
+        "sourceCommit": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{40}$"
+        },
+        "permissions": {
+          "$ref": "#/$defs/permissions"
+        },
+        "humanMergeRequired": {
+          "const": true
+        },
+        "kind": {
+          "const": "conscios-control-comparison"
+        },
+        "suiteId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "\\S"
+        },
+        "inputSha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "evidenceKind": {
+          "enum": [
+            "fixture",
+            "reported"
+          ]
+        },
+        "independentVerification": {
+          "const": false
+        },
+        "evidenceAdmission": {
+          "const": "not-supported"
+        },
+        "comparisons": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/comparison"
+          },
+          "minItems": 1,
+          "maxItems": 4
+        }
+      },
+      "required": [
+        "version",
+        "sourceCommit",
+        "permissions",
+        "humanMergeRequired",
+        "kind",
+        "suiteId",
+        "inputSha256",
+        "evidenceKind",
+        "independentVerification",
+        "evidenceAdmission",
+        "comparisons"
+      ]
+    }
+  }
+}
