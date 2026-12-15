@@ -47,7 +47,9 @@
       "observer/experiments/amee-workers/verify.mjs",
       "observer/experiments/amee-dispatch/verify.mjs",
       "observer/experiments/amee-studio/verify.mjs",
-      "observer/experiments/amee-acceptance/verify.mjs"
+      "observer/experiments/amee-acceptance/verify.mjs",
+      "observer/experiments/nsrs/verify.mjs",
+      "observer/experiments/nsrs/verify-integration.mjs"
     ],
     "Expression": [
       "observer/experiments/live-theater/verify.mjs"
@@ -62,7 +64,9 @@
       "observer/experiments/amee-workers/verify.mjs",
       "observer/experiments/amee-dispatch/verify.mjs",
       "observer/experiments/amee-studio/verify.mjs",
-      "observer/experiments/amee-acceptance/verify.mjs"
+      "observer/experiments/amee-acceptance/verify.mjs",
+      "observer/experiments/nsrs/verify.mjs",
+      "observer/experiments/nsrs/verify-integration.mjs"
     ],
     "ScientificAuditor": [
       "scripts/verify-conway-boundaries.mjs"
