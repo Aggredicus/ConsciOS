@@ -62,3 +62,6 @@ console.log(JSON.stringify({
   diverseExpression:diverseRun.state.expression.content,
   injectionId:injectedEvent.id
 },null,2));
+
+// Run the downloadable cognitive preview checks in the existing verifier.
+await import('../cognitive-preview/verify.mjs');
