@@ -19,7 +19,7 @@ else{
  if(url.pathname==='/v1/devices-on-other-versions')return json(200,{wireVersion:7,buildId:'fixture-build',devices:[{reason:'build',addresses:['fixture-address']}]});
  if(url.pathname.includes('/chat/completions')){chatRequests++;return json(500,{error:'unexpected generation'})}
  if(url.pathname==='/app.webmanifest'){s.writeHead(200,{'Content-Type':'application/manifest+json'});return s.end(readFileSync('local/workbench/app.webmanifest'))}
- if(/^\/icon-(192|512)\.svg$/.test(url.pathname)){s.writeHead(200,{'Content-Type':'image/svg+xml'});return s.end(readFileSync('local/workbench'+url.pathname))}
+ if(/^\/icon-(192|512)\.png$/.test(url.pathname)){s.writeHead(200,{'Content-Type':'image/png'});return s.end(readFileSync('local/workbench'+url.pathname))}
  const files={'/exo-runtime.mjs':'local/workbench/exo-runtime.mjs','/exo-ui.mjs':'local/workbench/exo-ui.mjs','/exo-format.mjs':'local/workbench/exo-format.mjs','/runtime/models/exo-provider.mjs':'runtime/models/exo-provider.mjs','/runtime/models/inference-provider.mjs':'runtime/models/inference-provider.mjs','/runtime/models/validation.mjs':'runtime/models/validation.mjs','/resource-settings.mjs':'local/workbench/resource-settings.mjs','/conversation-input.mjs':'local/workbench/conversation-input.mjs','/session-logs.mjs':'local/workbench/session-logs.mjs','/model-catalog.mjs':'local/workbench/model-catalog.mjs','/runtime/models/compact-models.mjs':'runtime/models/compact-models.mjs','/runtime/models/gguf-models.mjs':'runtime/models/gguf-models.mjs','/runtime/models/model-manifest-validation.mjs':'runtime/models/model-manifest-validation.mjs'};if(files[q.url]){s.writeHead(200,{'Content-Type':'text/javascript'});return s.end(readFileSync(files[q.url]))}if(!q.url.startsWith('/?'))return s.writeHead(404).end();s.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});s.end(fixture)});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const child=spawn(chrome,['--headless=new','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking','--no-first-run','--remote-debugging-port=0','--user-data-dir='+dir,'about:blank'],{stdio:'ignore'});
@@ -36,7 +36,12 @@ else{
   await call('Page.navigate',{url:'http://127.0.0.1:'+server.address().port+'/?provider=browser'});
   await until(()=>evaluate('typeof window.layoutFixture==="function"&&document.getElementById("browserModel").options.length===10'));
   const manifest=await call('Page.getAppManifest');assert.equal(JSON.parse(manifest.data).display,'standalone');assert.equal(JSON.parse(manifest.data).icons.length,2);
-  console.log('Actual Chrome parsed ConsciOS standalone app manifest; Android installation not exercised.');
+  const decoded=await evaluate("(async()=>Promise.all([192,512].map(async n=>{const image=new Image();image.src='./icon-'+n+'.png';await image.decode();return [image.naturalWidth,image.naturalHeight]})))()");
+  assert.deepEqual(decoded,[[192,192],[512,512]]);
+  const errors=await call('Page.getInstallabilityErrors');
+  console.log('INSTALLABILITY_RECEIPT '+JSON.stringify({errors:errors.installabilityErrors,decoded,transport:'loopback Chrome',physicalAndroid:false}));
+  assert.deepEqual(errors.installabilityErrors,[],'Chrome installability errors');
+  console.log('Actual Chrome installability check and icon decoding passed; Android installation not exercised.');
   await evaluate('window.layoutFixture()');
   const native=await evaluate(`(()=>{const s=document.getElementById('browserModel');s.value='gemma4-e4b';s.dispatchEvent(new Event('change'));const ggufEnabled=!document.getElementById('loadBrowser').disabled,requiresIsolation=document.getElementById('modelNoticeText').textContent.includes('isolated');s.value='qwen3-4b-instruct-2507';s.dispatchEvent(new Event('change'));return {ggufEnabled,requiresIsolation,enabled:!document.getElementById('loadBrowser').disabled,consentVisible:!document.getElementById('largeModelNotice').hidden}})()`);assert.deepEqual(native,{ggufEnabled:true,requiresIsolation:true,enabled:true,consentVisible:true});
   for(const [width,height] of [[320,740],[360,800],[412,915],[412,370],[915,412],[360,800]]){
