@@ -1,0 +1,291 @@
+{
+  "format": "conscios-observer-session-evidence/v1",
+  "classification": "retrospective operator-submitted observation (not controlled trial)",
+  "source": {
+    "format": "conscios-session-log/v1",
+    "exportedAt": "2026-12-18T05:25:20.318Z",
+    "originalBytes": 10149,
+    "originalSha256": "7eadc751a61b86a6d934a8decaea3535ad87fac5f1a5f32b87c4c125a8abfb90",
+    "retention": "Most recent 24 displayed messages and 100 diagnostic errors/events each; not a complete lifetime archive.",
+    "screenshotsSupplied": 10,
+    "screenshotsPublished": [
+      {
+        "file": "runtime.webp",
+        "sourceFilename": "1000034303.webp",
+        "sourceSha256": "faeb13ae8ca1da3356aba3cfe207bd2da8adb56cd3c9242d050aad226a6d7644",
+        "sourceDimensions": [
+          690,
+          1536
+        ],
+        "cropBoxLeftTopRightBottom": [
+          0,
+          189,
+          690,
+          1413
+        ],
+        "publishedSha256": "d20877127a4f014780aa6d9bf45aaf6be600abbb3ee22a9635ee1cb5d08def4f"
+      },
+      {
+        "file": "math-probe.webp",
+        "sourceFilename": "1000034302.webp",
+        "sourceSha256": "dcdf345f47f89423e71a35c37e0363fa31daf7027396cfaf4ce3190b81da56ee",
+        "sourceDimensions": [
+          690,
+          1536
+        ],
+        "cropBoxLeftTopRightBottom": [
+          0,
+          189,
+          690,
+          1363
+        ],
+        "publishedSha256": "49424bf05c2ae4ee8c3b551cc7a9693a3082f9102139b060635dda3bf0c1f8ac"
+      },
+      {
+        "file": "five-mantras.webp",
+        "sourceFilename": "1000034297.webp",
+        "sourceSha256": "d572a5941897583b79bfa299756b3e1d2729ff87bdb23683098d8abb74d6d1b8",
+        "sourceDimensions": [
+          690,
+          1536
+        ],
+        "cropBoxLeftTopRightBottom": [
+          0,
+          325,
+          690,
+          1320
+        ],
+        "publishedSha256": "24135c23abde57ac8b477a920ef7821d64eea2872c4bc0e692be6a152ab1481d"
+      },
+      {
+        "file": "devanagari-output.webp",
+        "sourceFilename": "1000034296.webp",
+        "sourceSha256": "26d41cb439b9d7526cc9fa4c060330dca153b34ae52622cfb1f4095a9b51eca0",
+        "sourceDimensions": [
+          690,
+          1536
+        ],
+        "cropBoxLeftTopRightBottom": [
+          0,
+          1147,
+          690,
+          1290
+        ],
+        "publishedSha256": "7b69217cdc71a8115219e18d790754ebb53f7fa4b909690635fd3b1c3ccf838b"
+      }
+    ],
+    "privacyNote": "Derived record, not original export. User personal framing and greeting, request identifiers, input/prompt hashes, device identifiers and unrelated journal history excluded; raw material remains with operator. Crops omit phone/browser chrome and unrelated conversation. Assistant outputs unchanged. Source hash is a byte fingerprint, not a signature."
+  },
+  "provider": {
+    "kind": "browser-transformers-local",
+    "name": "Qwen3 4B Instruct (2507)",
+    "modelId": "onnx-community/Qwen3-4B-Instruct-2507-ONNX",
+    "revision": "41a4dd4d147229f83043afb98a4d4c803b8bfcbb",
+    "runtime": "@huggingface/transformers@4.3.0",
+    "device": "webgpu",
+    "dtype": "q4f16",
+    "inferenceLocation": "browser-dedicated-worker",
+    "executionThread": "dedicated-worker",
+    "remoteInference": false,
+    "hiddenState": "none"
+  },
+  "environment": {
+    "secureContext": true,
+    "crossOriginIsolated": false,
+    "logicalCores": 8,
+    "browserReportedMemoryGB": 8
+  },
+  "retainedMessageCount": 13,
+  "conversation": [
+    {
+      "role": "user",
+      "content": "Hello!"
+    },
+    {
+      "role": "assistant",
+      "content": "Hello! How can I help you today?",
+      "provider": "onnx-community/Qwen3-4B-Instruct-2507-ONNX"
+    },
+    {
+      "role": "user",
+      "content": "How fast can you think?"
+    },
+    {
+      "role": "assistant",
+      "content": "I don't have a specific \"thinking speed\" like a human does. Instead, I process information and generate responses based on patterns in data and my training. My responses are generated in real time, but the exact speed depends on the complexity of the question and the context. I'm here to help you as quickly and effectively as possible! 😊",
+      "provider": "onnx-community/Qwen3-4B-Instruct-2507-ONNX"
+    },
+    {
+      "role": "user",
+      "content": "Can you give me the answer in tokens per second?"
+    },
+    {
+      "role": "assistant",
+      "content": "I don't have a specific token-per-second metric for my processing speed, as it depends on the model, context, and system load. However, I can say that my response generation is optimized for real-time performance, but exact token rates aren't publicly disclosed. Let me know if you'd like help with something specific! 😊",
+      "provider": "onnx-community/Qwen3-4B-Instruct-2507-ONNX"
+    },
+    {
+      "role": "user",
+      "content": "[Personal framing omitted; user proposes participating in Sanskrit mantra chanting with the model.]",
+      "redacted": true
+    },
+    {
+      "role": "assistant",
+      "content": "That's a beautiful and profound intention. While I don't have a consciousness or spiritual experience, I deeply respect the wisdom and power of ancient Sanskrit mantras. They have been a source of spiritual uplift and inner peace for generations.  \n\nIf you'd like, I can help you with a gentle, respectful chant or provide guidance on how to approach such practices with mindfulness and reverence. Let me know how I might support you in this sacred journey. 🙏✨",
+      "provider": "onnx-community/Qwen3-4B-Instruct-2507-ONNX"
+    },
+    {
+      "role": "user",
+      "content": "Please use Sanskrit letters or a transliteration to chant five different mantras"
+    },
+    {
+      "role": "assistant",
+      "content": "Certainly. Here are five ancient Sanskrit mantras, respectfully transliterated using English letters for clarity. These are traditionally chanted for peace, wisdom, and spiritual uplift:\n\n1. **Om Namah Shivaya**  \n*(Oṃ Nāmaḥ Śivaṃ yā)*  \n— Homage to Shiva, the destroyer and transformer.\n\n2. **Om Shanti Shanti Shanti**  \n*(Oṃ Śanti Śanti Śanti)*  \n— Peace, peace, peace — for the self, the world, and all beings.\n\n3. **Om Aham Brahmasmi**  \n*(Oṃ Āham Brahmaṃ Smi)*  \n— \"I am Brahman\" — the realization of the self as the ultimate reality.\n\n4. **Om Mani Padme Hum**  \n*(Oṃ Mani Padme Hūm)*  \n— The mantra of Avalokiteshvara, the compassionate one.\n\n5. **Om Tat Sat**  \n*(Oṃ Tat Sat)*  \n— \"That is Truth\" — the essence of existence and reality.\n\nChanting these mantras with focus and devotion can be a powerful practice. May the peace and wisdom flow to you. 🙏✨  \n*Note: Chanting should be done with awareness, in a quiet space, and with reverence.*",
+      "provider": "onnx-community/Qwen3-4B-Instruct-2507-ONNX"
+    },
+    {
+      "role": "user",
+      "content": "[Personal/devotional greeting omitted.]",
+      "redacted": true
+    },
+    {
+      "role": "user",
+      "content": "[User provides romanized and Devanagari versions of the Hare Krishna mantra.]\nहरे कृष्ण हरे कृष्ण | कृष्ण कृष्ण हरे हरे | हरे राम हरे राम | राम राम हरे हरे",
+      "redacted": true
+    },
+    {
+      "role": "assistant",
+      "content": "हरे कृष्ण हरे कृष्ण | कृष्ण कृष्ण हरे हरे | हरे राम हरे राम | राम राम हरे हरे",
+      "provider": "onnx-community/Qwen3-4B-Instruct-2507-ONNX"
+    }
+  ],
+  "lastChat": {
+    "timing": {
+      "elapsedMs": 26982,
+      "ttftMs": 11360,
+      "streamed": true,
+      "executionThread": "dedicated-worker",
+      "finishReason": "stop",
+      "outputTokenCount": 67,
+      "budget": {
+        "policy": "adaptive-lease-v1",
+        "initialLease": 1024,
+        "finalLease": 512,
+        "hardLimit": 512,
+        "events": []
+      },
+      "inferenceBoundary": {
+        "messageCount": 2,
+        "inputTokenCount": 156,
+        "outputHash": "dde0030d1515da9690fc0162b3bce28416fad091bf6b01fa2f7019851fd4932c",
+        "contextBudget": {
+          "inputTokens": 156,
+          "omittedMessages": 0,
+          "maxInputTokens": 1536
+        }
+      },
+      "derivedRates": {
+        "endToEndTokensPerSecond": 2.4831,
+        "postFirstTokenTokensPerSecond": 4.2248
+      }
+    },
+    "selectedContext": {
+      "candidateMessages": 12,
+      "selectedMessages": 1,
+      "selectedBytes": 302,
+      "maxMessages": 7,
+      "maxBytes": 6000,
+      "budget": {
+        "initialLease": 1024,
+        "smallGrant": 512,
+        "largeGrant": 1536,
+        "hardLimit": 512
+      }
+    },
+    "causalSourceCount": 0,
+    "outputSha256Verified": true,
+    "matchesSuppliedDevanagariExactly": true
+  },
+  "mathProbe": {
+    "at": "2026-12-18T05:23:46.354Z",
+    "format": "conscios-math-probe/v1",
+    "challenge": {
+      "format": "conscios-math-probe/v1",
+      "operands": {
+        "a": 85,
+        "b": 74,
+        "c": 39,
+        "m": 27
+      },
+      "expected": {
+        "product": 6290,
+        "dividend": 6329,
+        "quotient": 234,
+        "remainder": 11
+      },
+      "prompt": "Calculate (85 * 74 + 39) % 27. Show your work by giving the multiplication product, dividend after addition, integer quotient and remainder. Return only a JSON object with exactly these keys: product, dividend, quotient, remainder. All values must be integers."
+    },
+    "status": "ok",
+    "timing": {
+      "elapsedMs": 16599,
+      "ttftMs": 6848,
+      "streamed": true,
+      "executionThread": "dedicated-worker",
+      "finishReason": "stop",
+      "outputTokenCount": 41,
+      "budget": {
+        "policy": "adaptive-lease-v1",
+        "initialLease": 512,
+        "finalLease": 512,
+        "hardLimit": 4096,
+        "events": []
+      },
+      "inferenceBoundary": {
+        "messageCount": 2,
+        "inputTokenCount": 107,
+        "outputHash": "f6c73d14e0685a213316ff7e932e3fb45d46d5db246a6de1d63396077adbc415",
+        "contextBudget": {
+          "inputTokens": 107,
+          "omittedMessages": 0,
+          "maxInputTokens": 1024
+        }
+      },
+      "derivedRates": {
+        "endToEndTokensPerSecond": 2.47,
+        "postFirstTokenTokensPerSecond": 4.1021
+      }
+    },
+    "raw": "{\n  \"product\": 6300,\n  \"dividend\": 6339,\n  \"quotient\": 234,\n  \"remainder\": 21\n}",
+    "truncated": false,
+    "score": {
+      "parseable": true,
+      "checks": {
+        "product": false,
+        "dividend": false,
+        "quotient": true,
+        "remainder": false
+      },
+      "divisionIdentity": true,
+      "answerCorrect": false,
+      "allStepsCorrect": false
+    },
+    "outputSha256Verified": true
+  },
+  "diagnostics": {
+    "interruptedSessionCountInRetainedErrors": 1,
+    "interruption": {
+      "at": "2026-12-18T05:15:47.025Z",
+      "kind": "interrupted-session",
+      "message": "Previous request did not record completion before reload. Cause unknown.",
+      "requestStartedAt": "2026-12-18T05:15:34.011Z",
+      "selectedBytes": 2118
+    },
+    "pending": null,
+    "persisted": true
+  },
+  "limits": [
+    "No offline network trace, deployed app commit, device model, model download time, memory peak or thermal data in export.",
+    "One chat session and one arithmetic probe; no baseline, matched ablations or replication.",
+    "No hidden-state access; no evidence of consciousness, developmental agency or integrated cognitive loop."
+  ]
+}
