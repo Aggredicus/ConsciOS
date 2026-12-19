@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {prepareWorkerJobs,validateWorkerResult,sha256} from '../../../scripts/amee-worker-jobs.mjs';
+import {trialFromAcceptance,taskFingerprint} from '../../../scripts/amee-learning.mjs';
 import {suitePayload,prepareAcceptance,evaluateAcceptanceFixture,evaluateAcceptanceLocal} from '../../../scripts/amee-acceptance.mjs';
 
 const temp=fs.mkdtempSync(path.join(os.tmpdir(),'amee-acceptance-test-')),root=path.join(temp,'repo');
@@ -56,6 +57,16 @@ try{
   assert.deepEqual(report.counts,{trials:3,baselinePassed:2,candidatePassed:3,regressions:0,improvements:1});
   assert.equal(report.mergeAuthorized,false);assert.equal(report.benchmarkAdmission,false);
   assert.ok(report.results.every(r=>r.candidate.outputSha256.length===64));
+  const learningSuite={...suite,suiteId:'learning-v1:negative'};
+  const learningProtocol={version:1,suiteId:'learning-v1',sourceCommit,skill:'general-engineering',partition:'held-out-learning',
+    taskIds:['negative'],profileIds:[p.id],taskFingerprints:{negative:taskFingerprint(job,learningSuite)}};
+  const learningOptions=signed(learningSuite);
+  const learningReport=evaluateAcceptanceFixture(job,fixed,learningSuite,learningOptions,execute);
+  const input={protocol:learningProtocol,taskId:'negative',job,candidate:fixed,suite:learningSuite,report:learningReport,acceptanceOptions:learningOptions};
+  assert.equal(trialFromAcceptance(input).outcome,'passed');
+  assert.equal(trialFromAcceptance(input).mode,'fixture');
+  assert.throws(()=>trialFromAcceptance({...input,report:{...learningReport,counts:{...learningReport.counts,candidatePassed:2}}}),/counts/);
+  assert.throws(()=>trialFromAcceptance({...input,protocol:{...learningProtocol,taskFingerprints:{negative:'0'.repeat(64)}}}),/frozen protocol/);
   const regressed=evaluateAcceptanceFixture(job,candidate('export function score(x){return x<0?x*2:1}\n'),suite,options,execute);
   assert.equal(regressed.status,'failed');assert.equal(regressed.counts.regressions,2);
   assert.equal(regressed.counts.improvements,1);
