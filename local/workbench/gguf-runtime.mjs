@@ -28,7 +28,7 @@ export async function loadGgufProvider({modelId,ggufContext=2048,onProgress=()=>
  if(ac.signal.aborted)return {requestId:input.requestId,provider:p,status:'cancelled',content:null,timing:{elapsedMs:Math.round(clock()-start)},causalSourceIds:input.causalSourceIds||[],failure:'Cancelled'};
  if(!text)throw Error('Empty GGUF response');
  onText(text);
- return {requestId:input.requestId,provider:p,status:'ok',content:{text},causalSourceIds:input.causalSourceIds||[],timing:{elapsedMs:Math.round(clock()-start),ttftMs:null,streamed:false,outputTokenCount:result.usage?.completion_tokens??null,finishReason:choice.finish_reason??null},failure:null};
+ return {requestId:input.requestId,provider:p,status:'ok',content:{text},causalSourceIds:input.causalSourceIds||[],timing:{elapsedMs:Math.round(clock()-start),ttftMs:null,streamed:false,outputTokenCount:result.usage?.completion_tokens??null,finishReason:choice.finish_reason??null,inferenceBoundary:{contextBudget:{optionalEvidence:input.optionalReference?'omitted-unverified-tokenizer':'not-requested'}}},failure:null};
  }catch(e){if(ac.signal.aborted)return {requestId:input.requestId,provider:p,status:'cancelled',content:null,timing:{elapsedMs:Math.round(clock()-start)},failure:'Cancelled'};throw e}
  finally{controller=null}
  }};

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {fitConversationBudget} from '../../../runtime/models/conversation-budget.mjs';
+import {fitConversationBudget,fitOptionalEvidence} from '../../../runtime/models/conversation-budget.mjs';
 import {createJournal,buildSessionExport} from '../../../local/workbench/session-logs.mjs';
 // Controlled tokenizer fixture exercises the budget algorithm, not neural inference.
 const tokenizer=async prompt=>({input_ids:{size:prompt.split(' ').length}});
@@ -30,3 +30,17 @@ assert.throws(()=>conversationInput({messages:[{role:'user',content:'x'.repeat(1
 console.log('Resource settings contract passed: custom budgets, history selection, byte guard and validation.');
 
 const noErrorContext=conversationInput({messages:[{role:'user',content:'failed'},{role:'assistant',content:'Runtime error: test',provider:'system'},{role:'user',content:'retry'}]},effectiveSettings({}),()=> 'fixture');assert.equal(noErrorContext.input.conversationMessages.length,1);
+
+const marker='{"source":"UNTRUSTED_MARKER"}';
+const omitted=await fitOptionalEvidence(tokenizer,messages,4,marker);
+assert.deepEqual(omitted.messages,fit.messages);assert.equal(omitted.optionalEvidence,'omitted-budget');
+await assert.rejects(fitOptionalEvidence(tokenizer,messages,3,marker),/CONSCIOS_CONTEXT_LIMIT/);
+const included=await fitOptionalEvidence(tokenizer,messages,128,marker);
+assert.equal(included.optionalEvidence,'included');assert.equal(included.omittedMessages,0);
+assert.ok(included.messages.at(-1).content.startsWith(messages.at(-1).content+'\n\n'));
+assert.ok(included.messages.at(-1).content.includes('UNTRUSTED_MARKER'));
+assert.ok(!included.messages.filter(m=>m.role==='system').some(m=>m.content.includes('UNTRUSTED_MARKER')));
+assert.equal(messages[0].content,'system');assert.equal(messages.at(-1).content,'latest complete turn');
+assert.equal((await fitOptionalEvidence(tokenizer,messages,128,'x'.repeat(2201))).optionalEvidence,'omitted-invalid');
+const noEv=await fitOptionalEvidence(tokenizer,messages,128);assert.equal(noEv.optionalEvidence,'not-requested');assert.deepEqual(noEv.messages,messages);
+console.log('Optional evidence exact-rendered-token budget fixture passed: preserves baseline history and complete current turn, omits optional data safely.');
