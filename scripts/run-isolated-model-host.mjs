@@ -19,7 +19,7 @@ export async function prepareIsolatedSite(){
 }
 export async function createIsolatedHost({site,isolated=true,tls=null}={}){
  const root=await realpath(site.root);
- const allowed=new Map(site.report.files.filter(f=>/\.(html|mjs|js|css|webmanifest|svg)$/.test(f.path)).map(f=>['/'+f.path,f]));
+ const allowed=new Map(site.report.files.filter(f=>/\.(html|mjs|js|css|webmanifest|svg|png)$/.test(f.path)).map(f=>['/'+f.path,f]));
  const files=new Map();
  // Read only builder-approved files; freeze content before accepting requests.
  for(const [url,f] of allowed){
@@ -36,8 +36,8 @@ export async function createIsolatedHost({site,isolated=true,tls=null}={}){
   if(key.endsWith('/'))key+='index.html';
   const bytes=files.get(key);
   if(!bytes){res.writeHead(404,base);return res.end('Not found')}
-  const type=key.endsWith('.html')?'text/html':key.endsWith('.css')?'text/css':key.endsWith('.webmanifest')?'application/manifest+json':key.endsWith('.svg')?'image/svg+xml':'text/javascript';
-  res.writeHead(200,{...base,'Content-Type':type+'; charset=utf-8','Content-Length':bytes.length,'Cache-Control':'public, max-age=600'});
+  const type=key.endsWith('.html')?'text/html':key.endsWith('.css')?'text/css':key.endsWith('.webmanifest')?'application/manifest+json':key.endsWith('.svg')?'image/svg+xml':key.endsWith('.png')?'image/png':'text/javascript';
+  res.writeHead(200,{...base,'Content-Type':type.startsWith('image/')?type:type+'; charset=utf-8','Content-Length':bytes.length,'Cache-Control':'public, max-age=600'});
   res.end(req.method==='HEAD'?undefined:bytes);
  };
  return tls?httpsServer(tls,handler):httpServer(handler);
