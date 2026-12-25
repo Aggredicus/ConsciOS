@@ -1,5 +1,7 @@
 # ConsciOS
 
+**[Launch the live ConsciOS demo](https://aggredicus.github.io/ConsciOS/)**
+
 **ConsciOS** is an open-source experiment in building a persistent, inspectable, recursively self-modeling cognitive architecture for the browser.
 
 It is not presented as proof of artificial consciousness.
